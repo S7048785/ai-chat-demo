@@ -1,18 +1,19 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport, type UIMessage } from "ai"
-import { Sidebar } from "@/features/chat/sidebar"
 import { MessageList } from "@/features/chat/message-list"
 import { ChatInput } from "@/features/chat/chat-input"
 import { client } from "@/features/chat/client"
-import type { SessionItem } from "@/features/chat/types"
+import { useSessionsStore } from "@/features/chat/sessions-store"
 
 /**
- * 聊天主体（不含页面路由）：状态 + 数据流编排，UI 拆到 features/chat/ 下。
+ * 聊天主体（不含侧边栏）：状态 + 数据流编排。
  *
- * 被 /chat（入口）和 /chat/[threadId]（动态页）两个路由复用。
+ * 侧边栏已上移到 app/chat/layout.tsx，本组件只负责聊天区（消息 + 输入）。
+ * 会话列表相关（拉取/删除）通过 zustand store 共享。
+ *
  * threadId 由父组件从 URL 派生并通过 props 传入；首次发消息时若还没有 id，
  * 通过 onThreadIdChange 回调生成新 id 并交给父组件跳转路由。
  */
@@ -23,8 +24,7 @@ export function ChatWorkspace({
   threadId: string | null
   onThreadIdChange: (id: string) => void
 }) {
-  // 会话列表（侧边栏）
-  const [sessions, setSessions] = useState<SessionItem[]>([])
+  const refreshSessions = useSessionsStore((s) => s.refreshSessions)
 
   const { messages, sendMessage, status, setMessages } = useChat({
     // transport 依赖 threadId 重建；入口页 threadId 为 null 时用空串占位，
@@ -53,72 +53,46 @@ export function ChatWorkspace({
 
   const isLoading = status === "submitted" || status === "streaming"
 
-  // 拉取会话列表（走 Hono RPC，类型由后端自动推导）
-  const refreshSessions = useCallback(async () => {
-    const res = await client.api.ai.sessions.$get()
-    const data = await res.json()
-    setSessions(data.sessions ?? [])
-  }, [])
+  // 记录「首次发消息刚生成的 id」：该 id 的 URL 跳转不触发拉历史，
+  // 否则会把正在流式的消息覆盖掉。
+  const justCreatedIdRef = useRef<string | null>(null)
 
-  // 初次挂载拉取会话列表
+  // threadId 变化（切换会话/进入会话）时，拉取该会话历史回显。
+  // 跳过「首次发消息」刚生成的 id（消息正在流式，不应覆盖）。
   useEffect(() => {
+    if (!threadId) {
+      setMessages([])
+      return
+    }
+    if (threadId === justCreatedIdRef.current) {
+      justCreatedIdRef.current = null
+      return
+    }
     let cancelled = false
-    client.api.ai.sessions
-      .$get()
+    client.api.ai.sessions[":threadId"].messages
+      .$get({ param: { threadId } })
       .then((res) => res.json())
       .then((data) => {
-        if (!cancelled) setSessions(data.sessions ?? [])
+        if (cancelled) return
+        const history = (data.messages ?? []).map<UIMessage>((m, i) => ({
+          id: `hist-${i}`,
+          role: m.role,
+          parts: [{ type: "text", text: m.content }],
+        }))
+        setMessages(history)
       })
     return () => {
       cancelled = true
     }
-  }, [])
-
-  // 切换会话：拉历史回显 + 切 thread_id（改 URL）
-  const switchSession = useCallback(
-    async (id: string) => {
-      onThreadIdChange(id)
-      const res = await client.api.ai.sessions[":threadId"].messages.$get({
-        param: { threadId: id },
-      })
-      const data = await res.json()
-      const history = (data.messages ?? []).map<UIMessage>((m, i) => ({
-        id: `hist-${i}`,
-        role: m.role,
-        parts: [{ type: "text", text: m.content }],
-      }))
-      setMessages(history)
-    },
-    [setMessages, onThreadIdChange]
-  )
-
-  // 新建会话：生成新 id + 清空消息，不插入侧边栏。
-  // 侧边栏条目在用户发送首条消息后、由「流式完成刷新」逻辑从后端拉取（含真实标题）。
-  const newSession = useCallback(() => {
-    onThreadIdChange(crypto.randomUUID())
-    setMessages([])
-  }, [setMessages, onThreadIdChange])
-
-  // 删除会话：调后端删除 + 本地移除条目；若删的是当前会话则切到新会话
-  const deleteSession = useCallback(
-    async (id: string) => {
-      await client.api.ai.sessions[":threadId"].$delete({
-        param: { threadId: id },
-      })
-      setSessions((prev) => prev.filter((s) => s.thread_id !== id))
-      if (id === threadId) {
-        onThreadIdChange(crypto.randomUUID())
-        setMessages([])
-      }
-    },
-    [threadId, setMessages, onThreadIdChange]
-  )
+  }, [threadId, setMessages])
 
   // 发送消息：若还没有 threadId（首次），先生成新 id 再发
   const handleSubmit = useCallback(
     (text: string) => {
       if (!threadId) {
-        onThreadIdChange(crypto.randomUUID())
+        const id = crypto.randomUUID()
+        justCreatedIdRef.current = id
+        onThreadIdChange(id)
       }
       sendMessage({ text })
     },
@@ -135,27 +109,15 @@ export function ChatWorkspace({
   }, [status, refreshSessions])
 
   return (
-    <div className="flex h-dvh">
-      <Sidebar
-        sessions={sessions}
-        activeThreadId={threadId ?? ""}
-        onSelect={switchSession}
-        onNew={newSession}
-        onDelete={deleteSession}
-      />
-
-      {/* 聊天区 */}
-      <div className="mx-auto flex min-w-0 flex-1 flex-col">
-        <div className="mb-2 text-xs text-muted-foreground p-4">
-          thread_id: {threadId ?? "(未创建)"}
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col mb-4">
-          <MessageList messages={messages} isStreaming={isLoading} />
-
-          <ChatInput disabled={isLoading} onSubmit={handleSubmit} />
-        </div>
+    <>
+      <div className="mb-2 text-xs text-muted-foreground p-4">
+        thread_id: {threadId ?? "(未创建)"}
       </div>
-    </div>
+
+      {/* MessageList 占满剩余空间；ChatInput 已 fixed 脱离文档流，不挤压消息区 */}
+      <MessageList messages={messages} isStreaming={isLoading} />
+
+      <ChatInput disabled={isLoading} onSubmit={handleSubmit} />
+    </>
   )
 }
