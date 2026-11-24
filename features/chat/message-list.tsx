@@ -36,7 +36,7 @@ export function MessageList({
     <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
       <div
         ref={contentRef}
-        className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6"
+        className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 pb-38"
       >
         {messages.map((m) => {
           // 提取该消息的纯文本内容

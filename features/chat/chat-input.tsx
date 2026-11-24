@@ -47,9 +47,9 @@ export function ChatInput({
     <form
       ref={formRef}
       onSubmit={handleSubmit}
-      className="mx-auto w-full max-w-3xl px-6"
+      className="fixed bottom-0 left-64 right-0 z-10 mx-auto max-w-3xl pb-4"
     >
-      <InputGroup className="mt-4">
+      <InputGroup className="">
         <InputGroupTextarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
