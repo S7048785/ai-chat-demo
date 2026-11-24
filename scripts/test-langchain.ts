@@ -5,14 +5,12 @@
  * 1. 基础对话 —— 能否通过 initChatModel 建立连接并正常对话
  * 2. 联网能力 —— 用 enable_search 开启联网搜索，问"实时信息"问题
  * 3. 图片识别 —— 用多模态消息（text + image_url）看能否描述图片
- *
- * 运行方式：bun scripts/test-langchain.ts
  */
 import { HumanMessage, SystemMessage } from "@langchain/core/messages"
 import { initChatModel } from "langchain"
 
 const API_KEY = process.env.DASHSCOPE_API_KEY
-const BASE_URL = "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1"
+const BASE_URL = "https://maas.qianwenaiapi.com/compatible-mode/v1"
 const MODEL_NAME = "deepseek-v4.1-flash-1017"
 
 // 测试图片 URL

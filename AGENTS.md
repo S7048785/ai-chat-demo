@@ -101,9 +101,13 @@ xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
 
 - 用 `initChatModel("deepseek-v4.1-flash-1017", { modelProvider: "openai", ... })`，从 `langchain` 主入口导入。
 - **`baseURL` 必须放进 `configuration: { baseURL: "..." }`**，不能放顶层（顶层会被静默丢弃，请求发到 OpenAI 官方报 401）。
-- 端点：`https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1`，key 用 `DASHSCOPE_API_KEY`。
-- 非标准参数（如千问联网 `enable_search`）用 `modelKwargs` 透传。
+- 端点：`https://maas.qianwenaiapi.com/compatible-mode/v1`，key 用 `DASHSCOPE_API_KEY`。
+- 非标准参数（如联网 `enable_search`）用 `modelKwargs` 透传。
 - 详见 `docs/langchain-initChatModel.md`。
+
+### 模型与联网搜索硬规则
+
+> **改模型 / 端点 / 联网配置前，必须先读 `docs/ai-model-rules.md`。** 里面是踩坑后固化下来的强制约定（模型固定 deepseek、联网开关不能丢、判断联网看 `prompt_tokens`、改前先 A/B 实测）。别凭记忆或模型自述下结论，否则会重犯已踩过的坑。
 
 ## 五、环境变量（.env）
 

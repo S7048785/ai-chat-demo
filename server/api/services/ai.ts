@@ -22,7 +22,11 @@ export abstract class AiService {
       modelProvider: "openai",
       apiKey: process.env.DASHSCOPE_API_KEY,
       configuration: {
-        baseURL: "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
+        baseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+      },
+      // 开启联网搜索：enable_search 是百炼/千问平台特有参数，经 modelKwargs 原样透传进请求 body。
+      modelKwargs: {
+        enable_search: true,
       },
     })
 
