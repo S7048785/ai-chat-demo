@@ -37,3 +37,15 @@ pnpm-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local sqlite data
+/data/
+
+# IDE
+.idea/
+
+# shadcn local registry cache
+/registry/
+
+# WorkBuddy project memory (personal, not to be committed)
+.workbuddy/

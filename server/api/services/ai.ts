@@ -1,0 +1,137 @@
+import type { ChatRequest } from "@/server/api/schemas/ai"
+import { CheckpointerService } from "@/server/api/services/checkpointer"
+import { HumanMessage } from "@langchain/core/messages"
+import { createAgent, initChatModel } from "langchain"
+import { systemPrompt } from "@/server/api/prompts/system"
+
+/**
+ * AI 业务层：真正调用模型服务的逻辑。
+ *
+ * 设计约定：
+ * - 纯业务，不 import Hono 的 Context，只依赖 schema 推导出的类型。
+ * - 用 abstract class 作「静态方法容器」：abstract 表示禁止实例化，
+ *   所有方法都是 static，单例用 static 私有字段承载。
+ */
+export abstract class AiService {
+  // 惰性单例：模型初始化是异步的，首次调用时才真正创建 agent。
+  // 创建后缓存，后续请求复用同一个 agent（含同一个 checkpointer 连接）。
+  private static agentPromise: ReturnType<typeof AiService.buildAgent> | null = null
+
+  private static async buildAgent() {
+    const model = await initChatModel("deepseek-v4.1-flash-1017", {
+      modelProvider: "openai",
+      apiKey: process.env.DASHSCOPE_API_KEY,
+      configuration: {
+        baseURL: "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
+      },
+    })
+
+    return createAgent({
+      model,
+      // 挂载 Redis checkpointer：会话记忆存 Redis，重启不丢、可跨实例共享
+      checkpointer: await CheckpointerService.getCheckpointer(),
+      systemPrompt: systemPrompt,
+    })
+  }
+
+  private static getAgent() {
+    if (!AiService.agentPromise) {
+      AiService.agentPromise = AiService.buildAgent()
+    }
+    return AiService.agentPromise
+  }
+
+  /**
+   * 获取 agent 实例（供路由层做 AI SDK 协议桥接使用）。
+   * agent 是惰性单例，含同一个 checkpointer。
+   */
+  static async getInstance() {
+    return AiService.getAgent()
+  }
+
+  /**
+   * 流式对话：返回 agent 的逐 token 消息流（供路由层桥接成 AI SDK 协议）。
+   *
+   * 契约与 chat() 一致：只接收最新一句（text）+ thread_id，
+   * 历史由 checkpointer 按 thread_id 维护，前端不传全量 messages。
+   *
+   * thread_id 由客户端生成并传入，服务端直接使用（不做生成/返回）。
+   */
+  static async streamChat(input: ChatRequest) {
+    const agent = await AiService.getAgent()
+    const message = new HumanMessage(input.text)
+
+    // streamMode: ["messages"] 产出 AIMessageChunk 逐 token 流
+    return agent.stream(
+      { messages: [message] },
+      {
+        streamMode: ["messages"],
+        configurable: { thread_id: input.thread_id },
+      }
+    )
+  }
+
+  /**
+   * 读取某个会话的历史消息（供侧边栏切换会话时回显）。
+   *
+   * 从 checkpointer 读最新 checkpoint 的 messages channel，
+   * 转成前端可渲染的 { role, content } 数组。
+   */
+  static async getHistory(threadId: string) {
+    const agent = await AiService.getAgent()
+    // getState 的类型定义标为 never（LangGraph 类型不完整），运行时返回 { values: { messages } }
+    const state = (await agent.getState({
+      configurable: { thread_id: threadId },
+    })) as unknown as { values: { messages?: unknown[] } }
+
+    const rawMessages = state.values?.messages ?? []
+
+    // LangGraph 消息 → 前端格式：只保留 role + 文本内容
+    return rawMessages
+      .map((m) => {
+        const msg = m as { type?: string; content?: unknown }
+        const role = msg.type === "human" ? "user" : msg.type === "ai" ? "assistant" : null
+        if (!role) return null
+        const content =
+          typeof msg.content === "string"
+            ? msg.content
+            : Array.isArray(msg.content)
+              ? msg.content
+                  .map((part) =>
+                    typeof part === "string" ? part : (part as { text?: string })?.text ?? ""
+                  )
+                  .join("")
+              : ""
+        return { role, content }
+      })
+      .filter((m): m is { role: "user" | "assistant"; content: string } => m !== null)
+  }
+
+  static async chat(input: ChatRequest) {
+    const agent = await AiService.getAgent()
+
+    // 以 thread_id 作为会话隔离键调用 agent：
+    // - 相同 thread_id → checkpointer 自动载入历史，续上上下文
+    // - 不同 thread_id → 各自独立的记忆
+    const result = await agent.invoke(
+      { messages: [{ role: "user", content: input.text }] },
+      { configurable: { thread_id: input.thread_id } }
+    )
+
+    // 取最后一条 AI 回复作为本次输出
+    const messages = result.messages ?? []
+    const lastAIMessage = [...messages]
+      .reverse()
+      .find((m) => (m as { type?: string }).type === "ai")
+
+    const text =
+      typeof lastAIMessage?.content === "string"
+        ? lastAIMessage.content
+        : JSON.stringify(lastAIMessage?.content ?? "")
+
+    return {
+      text,
+      img_url: input.img_url,
+    }
+  }
+}

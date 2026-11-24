@@ -10,6 +10,16 @@ export default function Page() {
           <p>We&apos;ve already added the button component for you.</p>
           <Button className="mt-2">Button</Button>
         </div>
+
+        <div className="rounded-lg border p-4">
+          <p className="font-medium">Hono API 已接入，试试这些接口：</p>
+          <ul className="list-disc pl-5 font-mono text-xs text-muted-foreground">
+            <li>/api/hello</li>
+            <li>/api/users/1</li>
+            <li>POST /api/echo</li>
+          </ul>
+        </div>
+
         <div className="font-mono text-xs text-muted-foreground">
           (Press <kbd>d</kbd> to toggle dark mode)
         </div>
