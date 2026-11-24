@@ -124,6 +124,8 @@ pnpm dev           # 启动开发服务器
 pnpm build         # 生产构建
 pnpm lint          # oxlint（配置见 .oxlintrc.json）
 pnpm typecheck     # 类型检查（tsc --noEmit）
+pnpm test          # 跑一遍测试（vitest run）
+pnpm test:watch    # 测试 watch 模式
 
 pnpm dlx tsx scripts/test-langchain.ts   # 跑 LangChain 连通性测试脚本
 pnpm dlx shadcn@latest add button        # 新增 shadcn 组件
@@ -132,6 +134,7 @@ pnpm dlx shadcn@latest add button        # 新增 shadcn 组件
 ## 八、代码风格约定
 
 - 用 **oxlint**（配置见 `.oxlintrc.json`，替代原 ESLint）。改完跑 `pnpm lint`。
+- **测试用 Vitest**（配置见 `vitest.config.ts`）：jsdom 环境 + `@vitejs/plugin-react` + `@/*` 别名；测试文件命名 `*.test.ts(x)`，用 `@testing-library/react` 渲染组件。目前只测前端组件。
 - **不再使用 Prettier / 格式化脚本**，代码风格靠编辑器/手动保持一致。
 - 路径别名 `@/*` 指向项目根（见 `tsconfig.json` 的 `paths`）。
 - 中文注释、中文回复；注释解释「为什么」而非「做了什么」。

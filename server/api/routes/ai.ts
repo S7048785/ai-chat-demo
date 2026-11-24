@@ -53,6 +53,19 @@ export const aiRoutes = new Hono()
     return c.json({ messages })
   })
   /**
+   * DELETE /api/ai/sessions/:threadId —— 删除某个会话。
+   *
+   * 同时清理两层存储：
+   * - SQLite 会话清单（SessionStore.delete）
+   * - Redis 对话历史 checkpoint（AiService.deleteSession）
+   */
+  .delete("/sessions/:threadId", async (c) => {
+    const threadId = c.req.param("threadId")
+    SessionStore.delete(threadId)
+    await AiService.deleteSession(threadId)
+    return c.json({ ok: true })
+  })
+  /**
    * POST /api/ai/chat-stream —— AI SDK 协议的流式对话端点。
    *
    * 契约与 /chat 一致：只接收 { text, img_url, thread_id }（最新一句），

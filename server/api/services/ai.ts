@@ -107,6 +107,17 @@ export abstract class AiService {
       .filter((m): m is { role: "user" | "assistant"; content: string } => m !== null)
   }
 
+  /**
+   * 删除某个会话的对话历史（清 Redis checkpointer 里的 checkpoint）。
+   *
+   * 只清对话记忆，不碰会话清单（清单条目由 SessionStore.delete 负责）。
+   * 供删除会话接口调用，与「清清单」一起完成完整删除。
+   */
+  static async deleteSession(threadId: string) {
+    const checkpointer = await CheckpointerService.getCheckpointer()
+    await checkpointer.deleteThread(threadId)
+  }
+
   static async chat(input: ChatRequest) {
     const agent = await AiService.getAgent()
 

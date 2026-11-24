@@ -82,4 +82,10 @@ export abstract class SessionStore {
       .get(threadId)
     return row !== undefined
   }
+
+  /** 从会话清单删除一个会话（只删清单条目，不碰 Redis 里的对话历史） */
+  static delete(threadId: string) {
+    const db = SessionStore.getDb()
+    db.prepare("DELETE FROM sessions WHERE thread_id = ?").run(threadId)
+  }
 }

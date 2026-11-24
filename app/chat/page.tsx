@@ -106,6 +106,21 @@ export default function ChatPage() {
     ])
   }, [setMessages])
 
+  // 删除会话：调后端删除 + 本地移除条目；若删的是当前会话则切到新会话
+  const deleteSession = useCallback(
+    async (id: string) => {
+      await client.api.ai.sessions[":threadId"].$delete({
+        param: { threadId: id },
+      })
+      setSessions((prev) => prev.filter((s) => s.thread_id !== id))
+      if (id === threadId) {
+        setThreadId(crypto.randomUUID())
+        setMessages([])
+      }
+    },
+    [threadId, setMessages]
+  )
+
   // 首条消息流式完成后，刷新会话列表拿真实标题（替换占位条目）
   const prevStatus = useRef(status)
   useEffect(() => {
@@ -122,6 +137,7 @@ export default function ChatPage() {
         activeThreadId={threadId}
         onSelect={switchSession}
         onNew={newSession}
+        onDelete={deleteSession}
       />
 
       {/* 聊天区 */}

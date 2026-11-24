@@ -12,6 +12,7 @@ import {
 import { Message, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Markdown } from "@/components/markdown"
+import { ThinkingIndicator } from "./thinking-indicator"
 
 /**
  * 消息列表：用 shadcn 的 MessageScroller + Message + Bubble 渲染。
@@ -28,46 +29,56 @@ export function MessageList({
   messages: UIMessage[]
   isStreaming: boolean
 }) {
+  // 等待状态：正在流式，且最后一条是用户消息（assistant 还没开始回复）
+  const lastMessage = messages[messages.length - 1]
+  const showThinking =
+    isStreaming && lastMessage?.role === "user"
+
   return (
     <MessageScrollerProvider autoScroll>
       <MessageScroller className="flex-1">
         <MessageScrollerViewport>
           <MessageScrollerContent className="mx-auto w-full max-w-3xl px-6">
-            {messages.map((m) => (
-              <MessageScrollerItem
-                key={m.id}
-                messageId={m.id}
-                scrollAnchor={m.role === "user"}
-              >
-                <Message align={m.role === "user" ? "end" : "start"}>
+            {messages.map((m) => {
+              // 提取该消息的纯文本内容
+              const text = m.parts
+                .filter((p) => p.type === "text")
+                .map((p) => (p as { text: string }).text)
+                .join("")
+
+              return (
+                <MessageScrollerItem
+                  key={m.id}
+                  messageId={m.id}
+                  scrollAnchor={m.role === "user"}
+                >
+                  <Message align={m.role === "user" ? "end" : "start"}>
+                    <MessageContent>
+                      {m.role === "user" ? (
+                        <Bubble align="end" variant="muted">
+                          <BubbleContent>
+                            <span className="whitespace-pre-wrap">{text}</span>
+                          </BubbleContent>
+                        </Bubble>
+                      ) : (
+                        <Markdown content={text} isAnimating={isStreaming} />
+                      )}
+                    </MessageContent>
+                  </Message>
+                </MessageScrollerItem>
+              )
+            })}
+
+            {/* 等待状态：模型还没回复时的「思考中」占位 */}
+            {showThinking && (
+              <MessageScrollerItem messageId="thinking">
+                <Message align="start">
                   <MessageContent>
-                    {m.role === "user" ? (
-                      <Bubble align="end" variant="muted">
-                        <BubbleContent>
-                          {m.parts.map((part, i) =>
-                            part.type === "text" ? (
-                              <span key={i} className="whitespace-pre-wrap">
-                                {part.text}
-                              </span>
-                            ) : null
-                          )}
-                        </BubbleContent>
-                      </Bubble>
-                    ) : (
-                      m.parts.map((part, i) =>
-                        part.type === "text" ? (
-                          <Markdown
-                            key={i}
-                            content={part.text}
-                            isAnimating={isStreaming}
-                          />
-                        ) : null
-                      )
-                    )}
+                    <ThinkingIndicator />
                   </MessageContent>
                 </Message>
               </MessageScrollerItem>
-            ))}
+            )}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />

@@ -1,21 +1,24 @@
 "use client"
 
+import { Trash2Icon } from "lucide-react"
 import type { SessionItem } from "./types"
 
 /**
  * 侧边栏：历史会话列表 + 新建按钮。
- * 纯展示组件，会话切换/新建由父组件传入回调。
+ * 每个会话项 hover 时显示删除按钮（stopPropagation 避免触发切换）。
  */
 export function Sidebar({
   sessions,
   activeThreadId,
   onSelect,
   onNew,
+  onDelete,
 }: {
   sessions: SessionItem[]
   activeThreadId: string
   onSelect: (id: string) => void
   onNew: () => void
+  onDelete: (id: string) => void
 }) {
   return (
     <aside className="flex w-64 flex-col border-r border-border bg-muted/40">
@@ -33,15 +36,31 @@ export function Sidebar({
           <div className="p-4 text-xs text-muted-foreground">暂无会话</div>
         ) : (
           sessions.map((s) => (
-            <button
+            <div
               key={s.thread_id}
-              onClick={() => onSelect(s.thread_id)}
-              className={`block w-full truncate px-3 py-2 text-left text-sm hover:bg-muted ${
-                s.thread_id === activeThreadId ? "bg-muted font-medium" : ""
+              className={`group relative flex items-center ${
+                s.thread_id === activeThreadId ? "bg-muted" : ""
               }`}
             >
-              {s.title}
-            </button>
+              <button
+                onClick={() => onSelect(s.thread_id)}
+                className={`min-w-0 flex-1 truncate px-3 py-2 text-left text-sm hover:bg-muted ${
+                  s.thread_id === activeThreadId ? "font-medium" : ""
+                }`}
+              >
+                {s.title}
+              </button>
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onDelete(s.thread_id)
+                }}
+                aria-label="删除会话"
+                className="mr-1 hidden shrink-0 rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive group-hover:block"
+              >
+                <Trash2Icon className="size-4" />
+              </button>
+            </div>
           ))
         )}
       </div>
