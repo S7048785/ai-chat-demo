@@ -71,7 +71,7 @@ activeId: string | null   // null = 还没进入任何会话（欢迎页/新对�
 | `activeId: string \| null` | `const [threadId, setThreadId] = useState<string \| null>(null)` |
 | `sendMessage` 里 `sessionId === null` 时 `createId()` | 在 `onSubmit` 发送前，`if (threadId === null) setThreadId(crypto.randomUUID())` |
 | `newChat` 设 `activeId = null` | 「新建」按钮 `setThreadId(null)` + 清空消息 |
-| id 通过 body 传给后端 | `prepareSendMessagesRequest` 的 body 里 `thread_id: threadId` |
+| id 通过 URL 路径传给后端 | `DefaultChatTransport` 的 `api: /api/ai/chat-stream/${threadId}` |
 
 关键注意点：**threadId 变化会重建 transport**（因为 transport 闭包捕获了 threadId）。但由于「生成 id」和「发送」在同一个事件里先后发生，需要保证发送时读到的是**最新**的 id——要么把生成逻辑放在 `prepareSendMessagesRequest` 里（发送前那一刻生成），要么用 ref 存 id 避免闭包捕获旧值。
 

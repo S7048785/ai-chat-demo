@@ -30,10 +30,11 @@ const toTitle = (text: string) => {
 }
 
 export const aiRoutes = new Hono()
-  .post("/chat", zValidator("json", chatSchema), async (c) => {
-    // c.req.valid("json") 返回已校验、带类型推导的数据
+  .post("/chat/:threadId", zValidator("json", chatSchema), async (c) => {
+    // c.req.valid("json") 返回已校验、带类型推导的数据；threadId 从路径参数取
     const body = c.req.valid("json")
-    const result = await AiService.chat(body)
+    const threadId = c.req.param("threadId")
+    const result = await AiService.chat(body, threadId)
     return c.json(result)
   })
   /**
@@ -66,9 +67,9 @@ export const aiRoutes = new Hono()
     return c.json({ ok: true })
   })
   /**
-   * POST /api/ai/chat-stream —— AI SDK 协议的流式对话端点。
+   * POST /api/ai/chat-stream/:threadId —— AI SDK 协议的流式对话端点。
    *
-   * 契约与 /chat 一致：只接收 { text, img_url, thread_id }（最新一句），
+   * 契约与 /chat 一致：只接收 { text, img_url }（最新一句），thread_id 走路径参数，
    * 不接收全量 messages，历史由 checkpointer 按 thread_id 维护。
    *
    * thread_id 由客户端生成并传入，服务端直接使用。
@@ -78,14 +79,15 @@ export const aiRoutes = new Hono()
    * - AiService.streamChat：构造多模态消息 → agent.stream（带 thread_id）
    * - toUIMessageStream：LangChain 流 → AI SDK 的 UI Message Stream
    */
-  .post("/chat-stream", zValidator("json", chatSchema), async (c) => {
+  .post("/chat-stream/:threadId", zValidator("json", chatSchema), async (c) => {
     const body = c.req.valid("json")
+    const threadId = c.req.param("threadId")
 
-    const stream = await AiService.streamChat(body)
+    const stream = await AiService.streamChat(body, threadId)
 
     // 写入/更新会话清单：新会话（清单里还没有）用首句作标题，已有会话刷新 updated_at
-    const isNew = !SessionStore.has(body.thread_id)
-    SessionStore.upsert(body.thread_id, isNew ? toTitle(body.text) : "")
+    const isNew = !SessionStore.has(threadId)
+    SessionStore.upsert(threadId, isNew ? toTitle(body.text) : "")
 
     return createUIMessageStreamResponse({
       stream: toUIMessageStream(stream),

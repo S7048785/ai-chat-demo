@@ -118,8 +118,11 @@ const res = await client.api.ai.sessions[":threadId"].messages.$get({
 ### 5.3 带请求体 / 查询参数
 
 ```ts
-// JSON body（配合后端 zValidator("json", ...)）
-await client.api.ai.chat.$post({ json: { text: "hi", thread_id: "xxx" } })
+// JSON body + 路径参数（配合后端 zValidator("json", ...) + /:threadId）
+await client.api.ai.chat[":threadId"].$post({
+  param: { threadId: "xxx" },
+  json: { text: "hi" },
+})
 
 // query 参数
 await client.search.$get({ query: { keyword: "hono" } })
@@ -144,8 +147,8 @@ type Res = InferResponseType<typeof client.api.ai.sessions.$get>
 // 提取数组元素类型
 type SessionItem = Res["sessions"][number]
 
-// 请求类型（配合 zValidator 时能拿到入参结构）
-type Req = InferRequestType<typeof client.api.ai.chat.$post>
+// 请求类型（配合 zValidator 时能拿到入参结构；路径参数用 [":threadId"] 访问）
+type Req = InferRequestType<typeof client.api.ai.chat[":threadId"].$post>
 ```
 
 这样前端类型完全由后端推导，**删掉手写的重复 interface**，后端结构成为单一来源。
@@ -199,4 +202,4 @@ export const hcWithType = (...args: Parameters<typeof hc>): Client =>
 
 - 后端：`server/api/index.ts` 链式组装 + 导出 `AppType`；`ai.ts` / `oss.ts` 均链式写。
 - 前端：`features/chat/client.ts` 单例 `hc<AppType>("/")`；`types.ts` 用 `InferResponseType` 推导类型。
-- 范围：`GET /ai/sessions`、`GET /ai/sessions/:id/messages` 走 RPC；`/ai/chat-stream` 保持 AI SDK 流式。
+- 范围：`GET /ai/sessions`、`GET /ai/sessions/:id/messages` 走 RPC；`/ai/chat-stream/:threadId` 保持 AI SDK 流式。

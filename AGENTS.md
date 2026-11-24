@@ -87,7 +87,7 @@ xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
 
 ### 会话契约：前端只发「最新一句」
 
-后端 `/api/ai/chat-stream` 和 `/api/ai/chat` **只接收 `{ text, img_url?, thread_id }`**，不接收 AI SDK 默认的全量 `messages`。历史由 checkpointer 按 `thread_id` 维护。
+后端 `/api/ai/chat-stream/:threadId` 和 `/api/ai/chat/:threadId` **只接收 `{ text, img_url? }`，thread_id 走 URL 路径参数**，不接收 AI SDK 默认的全量 `messages`。历史由 checkpointer 按 `thread_id` 维护。
 
 前端在 `DefaultChatTransport` 的 `prepareSendMessagesRequest` 里，把 AI SDK 的历史消息「压缩」成最后一条用户输入再发。**不要**改成直接把全量 messages 发给后端，除非同时改后端契约。
 

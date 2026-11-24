@@ -56,12 +56,12 @@ export abstract class AiService {
   /**
    * 流式对话：返回 agent 的逐 token 消息流（供路由层桥接成 AI SDK 协议）。
    *
-   * 契约与 chat() 一致：只接收最新一句（text）+ thread_id，
+   * 契约与 chat() 一致：只接收最新一句（text），thread_id 作为独立参数传入，
    * 历史由 checkpointer 按 thread_id 维护，前端不传全量 messages。
    *
    * thread_id 由客户端生成并传入，服务端直接使用（不做生成/返回）。
    */
-  static async streamChat(input: ChatRequest) {
+  static async streamChat(input: ChatRequest, threadId: string) {
     const agent = await AiService.getAgent()
     const message = new HumanMessage(input.text)
 
@@ -70,7 +70,7 @@ export abstract class AiService {
       { messages: [message] },
       {
         streamMode: ["messages"],
-        configurable: { thread_id: input.thread_id },
+        configurable: { thread_id: threadId },
       }
     )
   }
@@ -122,7 +122,7 @@ export abstract class AiService {
     await checkpointer.deleteThread(threadId)
   }
 
-  static async chat(input: ChatRequest) {
+  static async chat(input: ChatRequest, threadId: string) {
     const agent = await AiService.getAgent()
 
     // 以 thread_id 作为会话隔离键调用 agent：
@@ -130,7 +130,7 @@ export abstract class AiService {
     // - 不同 thread_id → 各自独立的记忆
     const result = await agent.invoke(
       { messages: [{ role: "user", content: input.text }] },
-      { configurable: { thread_id: input.thread_id } }
+      { configurable: { thread_id: threadId } }
     )
 
     // 取最后一条 AI 回复作为本次输出
