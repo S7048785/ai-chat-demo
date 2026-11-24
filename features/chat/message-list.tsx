@@ -1,26 +1,23 @@
 "use client"
 
 import type { UIMessage } from "ai"
-import {
-  MessageScroller,
-  MessageScrollerProvider,
-  MessageScrollerViewport,
-  MessageScrollerContent,
-  MessageScrollerItem,
-  MessageScrollerButton,
-} from "@/components/ui/message-scroller"
+import { useStickyScroll } from "@/hooks/use-sticky-scroll"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Markdown } from "@/components/markdown"
 import { ThinkingIndicator } from "./thinking-indicator"
 
 /**
- * 消息列表：用 shadcn 的 MessageScroller + Message + Bubble 渲染。
+ * 消息列表：自研 useStickyScroll 滚动方案（替代 shadcn MessageScroller）。
  *
- * - MessageScrollerProvider autoScroll 自动跟随底部（上滑翻历史时暂停跟随），
- *   替代之前的 useStickyScroll 自研滚动方案。
+ * 背景：MessageScroller 用 scrollAnchor 计数 + content-visibility:auto 估算高度，
+ * 流式输出时会出现「AI 刚输出时聊天区跳到顶层」的 bug（估算高度未稳定导致
+ * scrollToEnd 算出错误目标位置）。useStickyScroll 只用 ResizeObserver + sticky
+ * 开关，逻辑简单、无 content-visibility，绕开了该问题。
+ *
+ * - 外层滚动容器挂 scrollRef（overflow-y-auto），内层内容层挂 contentRef。
  * - 用户消息：右侧 muted 气泡；assistant 消息：左侧流式 markdown。
- * - scrollAnchor 标记在用户消息上（滚动锚点）。
+ * - 上滑翻历史时停止跟随，滑回底部恢复跟随（见 docs/deepseek-scroll.md）。
  */
 export function MessageList({
   messages,
@@ -29,60 +26,51 @@ export function MessageList({
   messages: UIMessage[]
   isStreaming: boolean
 }) {
+  const { scrollRef, contentRef } = useStickyScroll()
+
   // 等待状态：正在流式，且最后一条是用户消息（assistant 还没开始回复）
   const lastMessage = messages[messages.length - 1]
-  const showThinking =
-    isStreaming && lastMessage?.role === "user"
+  const showThinking = isStreaming && lastMessage?.role === "user"
 
   return (
-    <MessageScrollerProvider autoScroll>
-      <MessageScroller className="flex-1">
-        <MessageScrollerViewport>
-          <MessageScrollerContent className="mx-auto w-full max-w-3xl px-6">
-            {messages.map((m) => {
-              // 提取该消息的纯文本内容
-              const text = m.parts
-                .filter((p) => p.type === "text")
-                .map((p) => (p as { text: string }).text)
-                .join("")
+    <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
+      <div
+        ref={contentRef}
+        className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6"
+      >
+        {messages.map((m) => {
+          // 提取该消息的纯文本内容
+          const text = m.parts
+            .filter((p) => p.type === "text")
+            .map((p) => (p as { text: string }).text)
+            .join("")
 
-              return (
-                <MessageScrollerItem
-                  key={m.id}
-                  messageId={m.id}
-                  scrollAnchor={m.role === "user"}
-                >
-                  <Message align={m.role === "user" ? "end" : "start"}>
-                    <MessageContent>
-                      {m.role === "user" ? (
-                        <Bubble align="end" variant="muted">
-                          <BubbleContent>
-                            <span className="whitespace-pre-wrap">{text}</span>
-                          </BubbleContent>
-                        </Bubble>
-                      ) : (
-                        <Markdown content={text} isAnimating={isStreaming} />
-                      )}
-                    </MessageContent>
-                  </Message>
-                </MessageScrollerItem>
-              )
-            })}
+          return (
+            <Message key={m.id} align={m.role === "user" ? "end" : "start"}>
+              <MessageContent>
+                {m.role === "user" ? (
+                  <Bubble align="end" variant="muted">
+                    <BubbleContent>
+                      <span className="whitespace-pre-wrap">{text}</span>
+                    </BubbleContent>
+                  </Bubble>
+                ) : (
+                  <Markdown content={text} isAnimating={isStreaming} />
+                )}
+              </MessageContent>
+            </Message>
+          )
+        })}
 
-            {/* 等待状态：模型还没回复时的「思考中」占位 */}
-            {showThinking && (
-              <MessageScrollerItem messageId="thinking">
-                <Message align="start">
-                  <MessageContent>
-                    <ThinkingIndicator />
-                  </MessageContent>
-                </Message>
-              </MessageScrollerItem>
-            )}
-          </MessageScrollerContent>
-        </MessageScrollerViewport>
-        <MessageScrollerButton />
-      </MessageScroller>
-    </MessageScrollerProvider>
+        {/* 等待状态：模型还没回复时的「思考中」占位 */}
+        {showThinking && (
+          <Message align="start">
+            <MessageContent>
+              <ThinkingIndicator />
+            </MessageContent>
+          </Message>
+        )}
+      </div>
+    </div>
   )
 }
