@@ -94,16 +94,11 @@ export default function ChatPage() {
     [setMessages]
   )
 
-  // 新建会话：生成新 id + 清空消息 + 乐观插入侧边栏占位条目
+  // 新建会话：只生成新 id + 清空消息，不插入侧边栏。
+  // 侧边栏条目在用户发送首条消息后、由「流式完成刷新」逻辑从后端拉取（含真实标题）。
   const newSession = useCallback(() => {
-    const id = crypto.randomUUID()
-    setThreadId(id)
+    setThreadId(crypto.randomUUID())
     setMessages([])
-    // 乐观更新：先插入「新会话」占位（后端在首条消息后才写真实标题）
-    setSessions((prev) => [
-      { thread_id: id, title: "新会话", updated_at: Date.now() },
-      ...prev,
-    ])
   }, [setMessages])
 
   // 删除会话：调后端删除 + 本地移除条目；若删的是当前会话则切到新会话
@@ -121,7 +116,7 @@ export default function ChatPage() {
     [threadId, setMessages]
   )
 
-  // 首条消息流式完成后，刷新会话列表拿真实标题（替换占位条目）
+  // 首条消息流式完成后，刷新会话列表（此时后端已写入新会话及真实标题）
   const prevStatus = useRef(status)
   useEffect(() => {
     if (prevStatus.current === "streaming" && status === "ready") {

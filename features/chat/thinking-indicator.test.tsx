@@ -6,14 +6,14 @@ import { ThinkingIndicator } from "@/features/chat/thinking-indicator"
  * 验证 Vitest 环境：jsdom + @vitejs/plugin-react + @/* 别名 是否正常。
  */
 describe("ThinkingIndicator", () => {
-  it("渲染「思考中」文案和三个跳动圆点", () => {
+  it("渲染三个跳动的圆点动画（无文字）", () => {
     render(<ThinkingIndicator />)
 
-    // 文案
-    expect(screen.getByText("思考中")).toBeTruthy()
-
-    // 三个跳动圆点（span 无文字，用 class 判断）
+    // 三个跳动圆点（无文字，用 class 判断）
     const dots = document.querySelectorAll(".animate-bounce")
     expect(dots.length).toBe(3)
+
+    // 容器带无障碍标签
+    expect(screen.getByLabelText("正在生成")).toBeTruthy()
   })
 })
