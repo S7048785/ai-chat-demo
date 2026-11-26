@@ -1,6 +1,6 @@
 import type { ChatRequest } from "@/server/api/schemas/ai"
 import { CheckpointerService } from "@/server/api/services/checkpointer"
-import { HumanMessage } from "@langchain/core/messages"
+import { HumanMessage, type BaseMessage, type ContentBlock } from "@langchain/core/messages"
 import { createAgent, initChatModel } from "langchain"
 import { systemPrompt } from "@/server/api/prompts/system"
 
@@ -82,30 +82,26 @@ export abstract class AiService {
    * 转成前端可渲染的 { role, content } 数组。
    */
   static async getHistory(threadId: string) {
-    const agent = await AiService.getAgent()
-    // getState 的类型定义标为 never（LangGraph 类型不完整），运行时返回 { values: { messages } }
-    const state = (await agent.getState({
-      configurable: { thread_id: threadId },
-    })) as unknown as { values: { messages?: unknown[] } }
+    // 直接读 checkpointer，绕开 createAgent 里 getState 的 @internal/never 类型问题。
+    // getTuple 是 BaseCheckpointSaver 的公开稳定接口，返回最新 checkpoint。
+    const checkpointer = await CheckpointerService.getCheckpointer()
+    const tuple = await checkpointer.getTuple({ configurable: { thread_id: threadId } })
 
-    const rawMessages = state.values?.messages ?? []
+    // channel_values 是 checkpointer 的泛化存储，值统一标 unknown，这里收窄成真实的消息类型。
+    const rawMessages = (tuple?.checkpoint.channel_values.messages as BaseMessage[] | undefined) ?? []
 
     // LangGraph 消息 → 前端格式：只保留 role + 文本内容
     return rawMessages
-      .map((m) => {
-        const msg = m as { type?: string; content?: unknown }
+      .map((msg): { role: "user" | "assistant"; content: string } | null => {
         const role = msg.type === "human" ? "user" : msg.type === "ai" ? "assistant" : null
         if (!role) return null
+        // content 可能是纯字符串，也可能是 ContentBlock 数组（多模态/分段），统一摊平成文本
         const content =
           typeof msg.content === "string"
             ? msg.content
-            : Array.isArray(msg.content)
-              ? msg.content
-                  .map((part) =>
-                    typeof part === "string" ? part : (part as { text?: string })?.text ?? ""
-                  )
-                  .join("")
-              : ""
+            : msg.content
+                .map((part: ContentBlock) => ("text" in part ? part.text : ""))
+                .join("")
         return { role, content }
       })
       .filter((m): m is { role: "user" | "assistant"; content: string } => m !== null)
