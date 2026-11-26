@@ -1,6 +1,6 @@
 "use client"
 
-import type { UIMessage } from "ai"
+import type { FileUIPart, UIMessage } from "ai"
 import { useStickyScroll } from "@/hooks/use-sticky-scroll"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -45,13 +45,38 @@ export function MessageList({
             .map((p) => (p as { text: string }).text)
             .join("")
 
+          // 图片 part：当前只有图片上传走 file part，按 mediaType 前缀筛出来
+          const images = m.parts.filter(
+            (p): p is FileUIPart => p.type === "file" && p.mediaType.startsWith("image/")
+          )
+
           return (
-            <Message key={m.id} align={m.role === "user" ? "end" : "start"}>
+            <Message
+              key={m.id}
+              // 便于在 Elements 面板区分消息来源：
+              // hist-* = 从服务端历史回填；其他 = 本地乐观消息（AI SDK 生成）
+              data-message-id={m.id}
+              align={m.role === "user" ? "end" : "start"}
+            >
               <MessageContent>
                 {m.role === "user" ? (
                   <Bubble align="end" variant="muted">
                     <BubbleContent>
-                      <span className="whitespace-pre-wrap">{text}</span>
+                      <div className="flex flex-col gap-2">
+                        {images.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {images.map((img) => (
+                              <img
+                                key={img.url}
+                                src={img.url}
+                                alt={img.filename ?? "图片"}
+                                className="max-h-56 max-w-full rounded-lg object-cover"
+                              />
+                            ))}
+                          </div>
+                        )}
+                        {text && <span className="whitespace-pre-wrap">{text}</span>}
+                      </div>
                     </BubbleContent>
                   </Bubble>
                 ) : (

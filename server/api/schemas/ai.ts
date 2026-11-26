@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { UIMessage } from "ai"
 
 /**
  * AI 相关接口的 zod 校验 schema。
@@ -20,3 +21,45 @@ export const chatSchema = z.object({
 
 /** 由 chatSchema 推导出的 TypeScript 类型，service 层直接使用 */
 export type ChatRequest = z.infer<typeof chatSchema>
+
+/**
+ * 单个 UIMessage 的「形状」粗校验。
+ *
+ * 为什么不用 AI SDK 的 safeValidateUIMessages：它是异步的，而 zValidator 的
+ * 校验是同步的；真正需要精确校验的地方在 toBaseMessages 内部
+ * （convertToModelMessages 遇到非法 part 会直接抛错）。
+ *
+ * 为什么不逐 part 展开成 zod object：part 类型太多（text / file / reasoning /
+ * tool-* / data-* / source-*），手写枚举会随 AI SDK 升级频繁失效，
+ * 挡住「压根不是消息结构」的输入就够了。
+ */
+const uiMessageSchema = z.custom<UIMessage>(
+  (value) => {
+    if (typeof value !== "object" || value === null) return false
+    const message = value as Partial<UIMessage>
+    return (
+      typeof message.id === "string" &&
+      (message.role === "user" || message.role === "assistant" || message.role === "system") &&
+      Array.isArray(message.parts) &&
+      message.parts.every(
+        (part) => typeof part === "object" && part !== null && typeof part.type === "string"
+      )
+    )
+  },
+  { error: "不是合法的 UIMessage（需要 string id、合法 role 与 parts 数组）" }
+)
+
+/**
+ * POST /ai/chat-stream/:threadId 请求体：AI SDK 协议的 UIMessage 数组。
+ *
+ * 契约细节（重要，改前先读 AGENTS.md 第四节）：
+ * - 前端只放「最后一条 user 消息」进来，历史仍由 checkpointer 按 thread_id 维护。
+ * - 不要改成发全量 messages：toBaseMessages 不保留 UIMessage.id，
+ *   LangGraph 的 messages reducer 会把每条都当新消息追加，历史会重复累积。
+ */
+export const chatStreamSchema = z.object({
+  messages: z.array(uiMessageSchema).min(1, "messages 不能为空"),
+})
+
+/** 由 chatStreamSchema 推导出的 TypeScript 类型，service 层直接使用 */
+export type ChatStreamRequest = z.infer<typeof chatStreamSchema>

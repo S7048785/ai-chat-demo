@@ -1,7 +1,9 @@
-import type { ChatRequest } from "@/server/api/schemas/ai"
+import type { ChatRequest, ChatStreamRequest } from "@/server/api/schemas/ai"
 import { CheckpointerService } from "@/server/api/services/checkpointer"
-import { HumanMessage, type BaseMessage, type ContentBlock } from "@langchain/core/messages"
+import { toBaseMessages } from "@ai-sdk/langchain"
+import { type BaseMessage, type ContentBlock } from "@langchain/core/messages"
 import { createAgent, initChatModel } from "langchain"
+import type { UIMessage } from "ai"
 import { systemPrompt } from "@/server/api/prompts/system"
 
 /**
@@ -34,7 +36,7 @@ export abstract class AiService {
       model,
       // 挂载 SQLite checkpointer：会话记忆存本地 SQLite，重启不丢
       checkpointer: CheckpointerService.getCheckpointer(),
-      systemPrompt: systemPrompt,
+      // systemPrompt: systemPrompt,
     })
   }
 
@@ -54,25 +56,46 @@ export abstract class AiService {
   }
 
   /**
-   * 流式对话：返回 agent 的逐 token 消息流（供路由层桥接成 AI SDK 协议）。
+   * 流式对话：接收 AI SDK 协议的 UIMessage（前端只放最后一条 user 消息），
+   * 用官方的 toBaseMessages 转成 LangChain 消息后交给 agent 逐 token 输出。
    *
-   * 契约与 chat() 一致：只接收最新一句（text），thread_id 作为独立参数传入，
-   * 历史由 checkpointer 按 thread_id 维护，前端不传全量 messages。
+   * 为什么转换后只取「最后一条 human」，而不是把 input.messages 全量喂给 agent：
+   * toBaseMessages 不保留 UIMessage 的 id，而 LangGraph 的 messages reducer 靠 id 去重，
+   * 没有 id 就当场生成新 UUID 并追加。全量上传会让 checkpoint 里的历史每轮再存一份，
+   * 模型下一轮就会读到重复的问答对。历史仍由 checkpointer 按 thread_id 维护。
    *
    * thread_id 由客户端生成并传入，服务端直接使用（不做生成/返回）。
    */
-  static async streamChat(input: ChatRequest, threadId: string) {
+  static async streamChat(input: ChatStreamRequest, threadId: string) {
     const agent = await AiService.getAgent()
-    const message = new HumanMessage(input.text)
+
+    const messages = await toBaseMessages(input.messages)
+    const lastHuman = [...messages].reverse().find((m) => m.type === "human")
+    if (!lastHuman) {
+      throw new Error("chat-stream 请求里没有 user 消息")
+    }
 
     // streamMode: ["messages"] 产出 AIMessageChunk 逐 token 流
     return agent.stream(
-      { messages: [message] },
+      { messages: [lastHuman] },
       {
         streamMode: ["messages"],
         configurable: { thread_id: threadId },
       }
     )
+  }
+
+  /**
+   * 取最后一条 user 消息的纯文本（拼接所有 text part）。
+   * 供路由层生成会话标题等只需要文本的场景使用。
+   */
+  static getUserText(messages: UIMessage[]): string {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user")
+    const texts: string[] = []
+    for (const part of lastUser?.parts ?? []) {
+      if (part.type === "text") texts.push(part.text)
+    }
+    return texts.join("")
   }
 
   /**
@@ -90,9 +113,9 @@ export abstract class AiService {
     // channel_values 是 checkpointer 的泛化存储，值统一标 unknown，这里收窄成真实的消息类型。
     const rawMessages = (tuple?.checkpoint.channel_values.messages as BaseMessage[] | undefined) ?? []
 
-    // LangGraph 消息 → 前端格式：只保留 role + 文本内容
+    // LangGraph 消息 → 前端格式：role + 文本 + 图片公网 url 列表
     return rawMessages
-      .map((msg): { role: "user" | "assistant"; content: string } | null => {
+      .map((msg): { role: "user" | "assistant"; content: string; images: string[] } | null => {
         const role = msg.type === "human" ? "user" : msg.type === "ai" ? "assistant" : null
         if (!role) return null
         // content 可能是纯字符串，也可能是 ContentBlock 数组（多模态/分段），统一摊平成文本
@@ -102,9 +125,23 @@ export abstract class AiService {
             : msg.content
                 .map((part: ContentBlock) => ("text" in part ? part.text : ""))
                 .join("")
-        return { role, content }
+
+        // 图片块形如 { type: "image", url }：上传 OSS 后传的是公网 url，不是 base64，
+        // 所以直接从块里取 url 回显（历史消息刷新后也能看到图）
+        const images: string[] = []
+        if (typeof msg.content !== "string") {
+          for (const part of msg.content) {
+            if (part.type !== "image") continue
+            const url = (part as { url?: unknown }).url
+            if (typeof url === "string") images.push(url)
+          }
+        }
+
+        return { role, content, images }
       })
-      .filter((m): m is { role: "user" | "assistant"; content: string } => m !== null)
+      .filter(
+        (m): m is { role: "user" | "assistant"; content: string; images: string[] } => m !== null
+      )
   }
 
   /**

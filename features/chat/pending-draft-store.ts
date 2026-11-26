@@ -1,6 +1,7 @@
 "use client"
 
 import { create } from "zustand"
+import type { FileUIPart } from "ai"
 
 /**
  * 草稿共享状态（zustand store，仅内存，刷新即丢）。
@@ -17,6 +18,17 @@ import { create } from "zustand"
  * 为什么用 store 而非 URL query 传首条消息：消息可能很长，URL 有长度上限，
  * 且明文暴露在地址栏/历史记录/日志里。
  */
+/**
+ * 待发送的首条消息：文本 + 已上传到 OSS 的图片。
+ *
+ * 为什么不是单纯的 string：入口页的首条消息也可能带图，只存文本会把图片丢掉。
+ * files 里放的是 OSS 公网 url（不是 File / base64），可直接跨路由传。
+ */
+export interface PendingMessage {
+  text: string
+  files: FileUIPart[]
+}
+
 interface DraftState {
   /** 每会话编辑草稿（threadId → 输入框未发送文本） */
   drafts: Record<string, string>
@@ -24,9 +36,9 @@ interface DraftState {
   clearDraft: (threadId: string) => void
 
   /** 待发送首条消息（read-once） */
-  pending: string | null
-  setPending: (text: string) => void
-  consumePending: () => string | null
+  pending: PendingMessage | null
+  setPending: (message: PendingMessage) => void
+  consumePending: () => PendingMessage | null
 }
 
 export const useDraftStore = create<DraftState>((set, get) => ({
@@ -46,13 +58,30 @@ export const useDraftStore = create<DraftState>((set, get) => ({
 
   pending: null,
 
-  setPending: (text) => {
-    set({ pending: text })
+  setPending: (message) => {
+    set({ pending: message })
   },
 
   consumePending: () => {
-    const current = get().pending
+    const current: unknown = get().pending
     set({ pending: null })
-    return current
+
+    if (current == null) return null
+
+    // 兼容 HMR 混合态：上一版 pending 只存纯文本字符串。
+    // 不做这层规整的话，ChatWorkspace 拿到的 message.files 是 undefined，
+    // buildSendArgs 里 files.length 会抛 TypeError —— 表现为「点了发送却没有任何请求」，
+    // 而且因为 effect 抛错，连拉历史的请求也不会发出，页面一片空白。
+    if (typeof current === "string") {
+      console.warn("[pending] 读到旧结构（纯文本），已按无图消息处理；重启 dev server 可消除")
+      return { text: current, files: [] }
+    }
+    if (typeof current !== "object") return null
+
+    const message = current as Partial<PendingMessage>
+    return {
+      text: typeof message.text === "string" ? message.text : "",
+      files: Array.isArray(message.files) ? message.files : [],
+    }
   },
 }))

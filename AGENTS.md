@@ -85,11 +85,22 @@ xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
 
 ## 四、AI 对话的关键设计（改前必读）
 
-### 会话契约：前端只发「最新一句」
+### 会话契约：流式发 UIMessage，非流式发 text
 
-后端 `/api/ai/chat-stream/:threadId` 和 `/api/ai/chat/:threadId` **只接收 `{ text, img_url? }`，thread_id 走 URL 路径参数**，不接收 AI SDK 默认的全量 `messages`。历史由 checkpointer 按 `thread_id` 维护。
+- `POST /api/ai/chat-stream/:threadId`：请求体 `{ messages: UIMessage[] }`，**前端只放最后一条 user 消息**。后端用 `toBaseMessages`（`@ai-sdk/langchain`）转成 LangChain 消息，再取最后一条 human 交给 agent。
+- `POST /api/ai/chat/:threadId`（非流式）：仍接收 `{ text, img_url? }`，未改造。
+- 两个端点的 thread_id 都走 URL 路径参数；历史由 checkpointer 按 `thread_id` 维护，前端不传历史。
 
-前端在 `DefaultChatTransport` 的 `prepareSendMessagesRequest` 里，把 AI SDK 的历史消息「压缩」成最后一条用户输入再发。**不要**改成直接把全量 messages 发给后端，除非同时改后端契约。
+**绝对不要改成发全量 messages。** `toBaseMessages` 不保留 `UIMessage.id`（`convertUserContent` / `convertAssistantContent` 只取 content 和 tool_calls），而 LangGraph 的 `messages` reducer 靠 id 去重、无 id 就当场生成新 UUID 并追加。发全量 = checkpoint 里每轮再叠一份历史，模型下一轮会读到重复问答对、开始自我复读。将来若真要让前端做历史真源，必须先用 `new RemoveMessage({ id: REMOVE_ALL_MESSAGES })` 清空 checkpoint 再写。
+
+### 图片上传（多模态）
+
+链路：输入框选图 → 本地 object URL **立即回显** → 同时 `POST /api/oss/upload`（multipart，2MB 上限、扩展名白名单）→ 拿到公网 url → 发送时以 `FileUIPart { type:"file", mediaType, url }` 交给 `sendMessage`。
+
+- **不要传 `FileList` / base64**：AI SDK 会把 `File` 转成 data URL 塞进 parts，请求体直接膨胀到 MB 级。必须传已上传的 OSS url。
+- 后端不用为图片加逻辑：`toBaseMessages` 对 `mediaType` 以 `image/` 开头的 file part 会转成 `{ type: "image", url }`，`@langchain/openai` 再转成 `image_url`（模型原生多模态，见 `docs/langchain-initChatModel.md` 的实测表）。
+- 历史回显靠 `getHistory` 额外返回的 `images: string[]`（从 checkpoint 的 image block 取 url）；纯图片消息没有文本，会话标题兜底为 `[图片]`。
+- 上传未完成时禁止发送（`canSend` 里有 `!uploading`），否则会丢掉还没拿到 url 的图。
 
 ### 短期记忆（checkpointer）
 
@@ -150,3 +161,4 @@ pnpm dlx shadcn@latest add button        # 新增 shadcn 组件
 
 - `docs/langchain-initChatModel.md` — `initChatModel` 用法、`baseURL`/`modelKwargs` 传参坑、千问联网与多模态实测。
 - `docs/hono-rpc.md` — Hono RPC（`hc`）完整使用笔记：概念、链式路由导出 AppType、客户端调用、类型推导、流式接口不走 RPC 的边界。
+- `docs/why-ai-sdk-not-langchain-react.md` — 对话流选型备注：为什么用 AI SDK 而不是 `@langchain/react`（含试做过、又回滚的实测成本与结论）。**有人想换之前先读这篇。**

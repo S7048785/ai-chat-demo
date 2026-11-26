@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator"
 import { Hono } from "hono"
 
-import { chatSchema } from "@/server/api/schemas/ai"
+import { chatSchema, chatStreamSchema } from "@/server/api/schemas/ai"
 import { AiService } from "@/server/api/services/ai"
 import { SessionStore } from "@/server/api/services/session-store"
 import { toUIMessageStream } from "@ai-sdk/langchain"
@@ -53,25 +53,26 @@ export const aiRoutes = new Hono()
   /**
    * POST /api/ai/chat-stream/:threadId —— AI SDK 协议的流式对话端点。
    *
-   * 契约与 /chat 一致：只接收 { text, img_url }（最新一句），thread_id 走路径参数，
-   * 不接收全量 messages，历史由 checkpointer 按 thread_id 维护。
-   *
-   * thread_id 由客户端生成并传入，服务端直接使用。
-   * 同时把会话写入 SQLite 清单（新会话：标题=首句截断；已有会话：刷新更新时间）。
+   * 入参是 AI SDK 的 UIMessage 数组（前端只放最后一条 user 消息，
+   * 历史由 checkpointer 按 thread_id 维护，不要改成发全量）。
    *
    * 桥接链路：
-   * - AiService.streamChat：构造多模态消息 → agent.stream（带 thread_id）
+   * - AiService.streamChat：toBaseMessages 转 LangChain 消息 → agent.stream（带 thread_id）
    * - toUIMessageStream：LangChain 流 → AI SDK 的 UI Message Stream
    */
-  .post("/chat-stream/:threadId", zValidator("json", chatSchema), async (c) => {
+  .post("/chat-stream/:threadId", zValidator("json", chatStreamSchema), async (c) => {
     const body = c.req.valid("json")
     const threadId = c.req.param("threadId")
 
     const stream = await AiService.streamChat(body, threadId)
 
-    // 写入/更新会话清单：新会话（清单里还没有）用首句作标题，已有会话刷新 updated_at
+    // 写入/更新会话清单：新会话（清单里还没有）用首句作标题，已有会话刷新 updated_at。
+    // 纯图片消息没有文本，标题兜底成 "[图片]"。
     const isNew = !SessionStore.has(threadId)
-    SessionStore.upsert(threadId, isNew ? toTitle(body.text) : "")
+    SessionStore.upsert(
+      threadId,
+      isNew ? toTitle(AiService.getUserText(body.messages) || "[图片]") : ""
+    )
 
     return createUIMessageStreamResponse({
       stream: toUIMessageStream(stream),

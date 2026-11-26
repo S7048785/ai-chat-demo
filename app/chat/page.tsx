@@ -2,6 +2,7 @@
 
 import { useCallback } from "react"
 import { useRouter } from "next/navigation"
+import type { FileUIPart } from "ai"
 import { ChatInput } from "@/features/chat/chat-input"
 import { useDraftStore } from "@/features/chat/pending-draft-store"
 
@@ -24,10 +25,13 @@ export default function ChatEntryPage() {
   const setPending = useDraftStore((s) => s.setPending)
 
   const handleSubmit = useCallback(
-    (text: string) => {
+    // files 默认空数组：万一拿到的是旧版 ChatInput（只传 text），也不会写进 undefined
+    (text: string, files: FileUIPart[] = []) => {
       const id = crypto.randomUUID()
-      // 首条消息标记为待发送，动态页挂载后 consume 并自动发送
-      setPending(text)
+      // 首条消息标记为待发送，动态页挂载后 consume 并自动发送。
+      // files 必须一起带上：否则入口页发的第一句话带了图也会被丢掉
+      // （图片是已上传好的 OSS url，可直接放进内存 store 跨路由传）。
+      setPending({ text, files })
       router.push(`/chat/${id}`)
     },
     [router, setPending]
