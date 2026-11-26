@@ -2,7 +2,8 @@
 
 /* oxlint-disable jsx-a11y/heading-has-content jsx-a11y/anchor-has-content */
 import { memo } from "react"
-import { Streamdown } from "streamdown"
+import { defaultRemarkPlugins, Streamdown } from "streamdown"
+import remarkCjkFriendly from "remark-cjk-friendly"
 
 /**
  * 流式 Markdown 渲染。
@@ -35,6 +36,22 @@ export const Markdown = memo(function Markdown({
     <div className={className}>
       <Streamdown
         isAnimating={isAnimating}
+        /**
+         * remark-cjk-friendly 修的是 CommonMark 的老毛病：结尾的 `**` 要求右侧是
+         * 空白或标点才算闭合，所以 `**《书名》**里` / `**“引号”**素材` 会整对退化成
+         * 字面量 —— 中文写作里「加粗后面直接接汉字」太常见，表现就像随机漏渲染。
+         *
+         * Streamdown 的 remarkPlugins 是**替换**而非追加，必须把默认插件一起带上，
+         * 否则 GFM（表格/任务列表/删除线）会失效。
+         */
+        remarkPlugins={[...Object.values(defaultRemarkPlugins), remarkCjkFriendly]}
+        /**
+         * 只在流式中开启「补全未闭合语法」：
+         * 内容已完整时它反而会帮倒忙 —— 像 `**“橘香小排”**（用…），` 这种，
+         * 它会以为还有未闭合的 `**`，在末尾补一个，渲染出多余的星号。
+         * 流式结束（isAnimating 变 false）后必须关掉，保证最终结果精确。
+         */
+        parseIncompleteMarkdown={isAnimating}
         components={{
           h1: (props) => (
             <h1 className="mb-2 mt-4 text-lg font-semibold first:mt-0" {...props} />

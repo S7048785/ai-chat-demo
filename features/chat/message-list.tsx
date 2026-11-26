@@ -50,6 +50,12 @@ export function MessageList({
             (p): p is FileUIPart => p.type === "file" && p.mediaType.startsWith("image/")
           )
 
+          // 只有「正在生成的最后一条 assistant 消息」才算 animating。
+          // 不能把全局 isStreaming 传给所有消息：历史消息内容已固定，却被当成
+          // 「未完成的流式文本」处理（Streamdown 会补全未闭合语法），
+          // 中文加粗（如 **“橘香小排”**（…））会因此渲染出多余的星号。
+          const isThisStreaming = isStreaming && m.role === "assistant" && m.id === lastMessage?.id
+
           return (
             <Message
               key={m.id}
@@ -80,7 +86,7 @@ export function MessageList({
                     </BubbleContent>
                   </Bubble>
                 ) : (
-                  <Markdown content={text} isAnimating={isStreaming} />
+                  <Markdown content={text} isAnimating={isThisStreaming} />
                 )}
               </MessageContent>
             </Message>
