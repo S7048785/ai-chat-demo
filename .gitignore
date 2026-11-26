@@ -10,6 +10,11 @@
 
 # testing
 /coverage
+# 测试文件不纳入版本控制（按项目约定，测试只在本地跑，不提交）
+*.test.ts
+*.test.tsx
+*.spec.ts
+*.spec.tsx
 
 # next.js
 /.next/
