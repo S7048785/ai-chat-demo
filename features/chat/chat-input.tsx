@@ -1,6 +1,6 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useRef } from "react"
 import type { FormEvent, KeyboardEvent } from "react"
 import {
   InputGroup,
@@ -9,23 +9,31 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group"
 import { ArrowUpIcon } from "lucide-react"
+import { useDraftStore } from "./pending-draft-store"
 
 /**
  * 输入框：参考 shadcn AI Elements 的 chat-example 形态——
  * 多行 textarea + 底部发送按钮（ArrowUp 图标）。
  *
  * - Enter 发送，Shift+Enter 换行。
- * - 发送逻辑由父组件传入 onSubmit，组件内部受控管理草稿文本。
+ * - 草稿按 draftKey 存到 zustand store（每会话独立），切换会话后回来能恢复；
+ *   发送时清空该会话草稿。
  */
 export function ChatInput({
   disabled,
+  draftKey,
   onSubmit,
 }: {
   disabled: boolean
+  draftKey: string
   onSubmit: (text: string) => void
 }) {
-  const [draft, setDraft] = useState("")
   const formRef = useRef<HTMLFormElement>(null)
+
+  // 草稿从 store 读，输入时写回 store，发送时清空
+  const draft = useDraftStore((s) => s.drafts[draftKey] ?? "")
+  const setDraft = useDraftStore((s) => s.setDraft)
+  const clearDraft = useDraftStore((s) => s.clearDraft)
 
   const canSend = draft.trim().length > 0 && !disabled
 
@@ -33,7 +41,7 @@ export function ChatInput({
     e.preventDefault()
     if (!canSend) return
     onSubmit(draft.trim())
-    setDraft("")
+    clearDraft(draftKey)
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -52,7 +60,7 @@ export function ChatInput({
       <InputGroup className="">
         <InputGroupTextarea
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => setDraft(draftKey, e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder="输入消息..."
           aria-label="消息"
