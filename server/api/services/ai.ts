@@ -32,8 +32,8 @@ export abstract class AiService {
 
     return createAgent({
       model,
-      // 挂载 Redis checkpointer：会话记忆存 Redis，重启不丢、可跨实例共享
-      checkpointer: await CheckpointerService.getCheckpointer(),
+      // 挂载 SQLite checkpointer：会话记忆存本地 SQLite，重启不丢
+      checkpointer: CheckpointerService.getCheckpointer(),
       systemPrompt: systemPrompt,
     })
   }
@@ -84,7 +84,7 @@ export abstract class AiService {
   static async getHistory(threadId: string) {
     // 直接读 checkpointer，绕开 createAgent 里 getState 的 @internal/never 类型问题。
     // getTuple 是 BaseCheckpointSaver 的公开稳定接口，返回最新 checkpoint。
-    const checkpointer = await CheckpointerService.getCheckpointer()
+    const checkpointer = CheckpointerService.getCheckpointer()
     const tuple = await checkpointer.getTuple({ configurable: { thread_id: threadId } })
 
     // channel_values 是 checkpointer 的泛化存储，值统一标 unknown，这里收窄成真实的消息类型。
@@ -108,13 +108,13 @@ export abstract class AiService {
   }
 
   /**
-   * 删除某个会话的对话历史（清 Redis checkpointer 里的 checkpoint）。
+   * 删除某个会话的对话历史（清 SQLite checkpointer 里的 checkpoint）。
    *
    * 只清对话记忆，不碰会话清单（清单条目由 SessionStore.delete 负责）。
    * 供删除会话接口调用，与「清清单」一起完成完整删除。
    */
   static async deleteSession(threadId: string) {
-    const checkpointer = await CheckpointerService.getCheckpointer()
+    const checkpointer = CheckpointerService.getCheckpointer()
     await checkpointer.deleteThread(threadId)
   }
 

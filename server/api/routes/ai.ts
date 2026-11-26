@@ -7,22 +7,6 @@ import { SessionStore } from "@/server/api/services/session-store"
 import { toUIMessageStream } from "@ai-sdk/langchain"
 import { createUIMessageStreamResponse } from "ai"
 
-/**
- * AI 相关的路由（挂载在 /api/ai 下）。
- *
- * 路由层职责：接请求 → 校验 → 调 service → 返回。
- * 不在这里写业务逻辑。
- */
-/**
- * AI 相关的路由（挂载在 /api/ai 下）。
- *
- * 路由层职责：接请求 → 校验 → 调 service → 返回。
- * 不在这里写业务逻辑。
- *
- * 注意：为了 Hono RPC 类型推导，路由必须用链式写法（get/post 返回值
- * 携带 Schema，分步调用会丢弃返回值导致 RPC 类型为空）。
- */
-
 /** 首句截断作为会话标题：去掉换行，超长截断 */
 const toTitle = (text: string) => {
   const oneLine = text.replace(/\s+/g, " ").trim()
@@ -46,7 +30,7 @@ export const aiRoutes = new Hono()
   })
   /**
    * GET /api/ai/sessions/:threadId/messages —— 读某个会话的历史消息（切换回显用）。
-   * 从 Redis checkpointer 读最新 checkpoint 的 messages。
+   * 从 SQLite checkpointer 读最新 checkpoint 的 messages。
    */
   .get("/sessions/:threadId/messages", async (c) => {
     const threadId = c.req.param("threadId")
@@ -58,7 +42,7 @@ export const aiRoutes = new Hono()
    *
    * 同时清理两层存储：
    * - SQLite 会话清单（SessionStore.delete）
-   * - Redis 对话历史 checkpoint（AiService.deleteSession）
+   * - SQLite 对话历史 checkpoint（AiService.deleteSession）
    */
   .delete("/sessions/:threadId", async (c) => {
     const threadId = c.req.param("threadId")

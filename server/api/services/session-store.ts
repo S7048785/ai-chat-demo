@@ -4,10 +4,13 @@ import { mkdirSync } from "node:fs"
 /**
  * 会话清单存储层：用 better-sqlite3 存「有哪些会话」的元数据。
  *
- * 与 Redis checkpointer 的分工：
- * - Redis checkpointer：存对话历史快照（LangGraph 按 thread_id 存 checkpoint）。
- * - 这里（SQLite）：存会话清单（thread_id + 标题 + 更新时间），
+ * 与 SQLite checkpointer 的分工：
+ * - SQLite checkpointer（CheckpointerService）：存对话历史快照（LangGraph 按 thread_id 存 checkpoint）。
+ * - 这里（SQLite sessions 表）：存会话清单（thread_id + 标题 + 更新时间），
  *   用于侧边栏「历史会话列表」的展示与排序。
+ *
+ * 两个 SQLite 文件分开存放（data/sessions.sqlite 与 data/checkpoints.sqlite），
+ * 避免两个独立连接并发写同一文件导致 SQLITE_BUSY 锁冲突。
  *
  * 为什么用 better-sqlite3 而不是 bun:sqlite：
  * - Next.js 服务端跑在 Node runtime（Turbopack 编译后用 Node 执行），
@@ -83,7 +86,7 @@ export abstract class SessionStore {
     return row !== undefined
   }
 
-  /** 从会话清单删除一个会话（只删清单条目，不碰 Redis 里的对话历史） */
+  /** 从会话清单删除一个会话（只删清单条目，不碰 checkpointer 里的对话历史） */
   static delete(threadId: string) {
     const db = SessionStore.getDb()
     db.prepare("DELETE FROM sessions WHERE thread_id = ?").run(threadId)
