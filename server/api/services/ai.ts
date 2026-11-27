@@ -4,7 +4,6 @@ import { toBaseMessages } from "@ai-sdk/langchain"
 import { type BaseMessage, type ContentBlock } from "@langchain/core/messages"
 import { createAgent, initChatModel } from "langchain"
 import type { UIMessage } from "ai"
-import { systemPrompt } from "@/server/api/prompts/system"
 
 /**
  * AI 业务层：真正调用模型服务的逻辑。
@@ -25,10 +24,14 @@ export abstract class AiService {
       apiKey: process.env.DASHSCOPE_API_KEY,
       configuration: {
         baseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+
       },
       // 开启联网搜索：enable_search 是百炼/千问平台特有参数，经 modelKwargs 原样透传进请求 body。
+      // enable_thinking：模型默认就开思考，这里显式写成 true 是为了让「思考链」能渲染到前端；
+      // 代价是每轮多约 40% 延迟（实测 606ms → 992ms），不想看思考链时把它改回 false。
       modelKwargs: {
         enable_search: true,
+        enable_thinking: true
       },
     })
 
@@ -102,7 +105,7 @@ export abstract class AiService {
    * 读取某个会话的历史消息（供侧边栏切换会话时回显）。
    *
    * 从 checkpointer 读最新 checkpoint 的 messages channel，
-   * 转成前端可渲染的 { role, content } 数组。
+   * 转成前端可渲染的 { role, content, images, reasoning } 数组。
    */
   static async getHistory(threadId: string) {
     // 直接读 checkpointer，绕开 createAgent 里 getState 的 @internal/never 类型问题。
@@ -113,34 +116,55 @@ export abstract class AiService {
     // channel_values 是 checkpointer 的泛化存储，值统一标 unknown，这里收窄成真实的消息类型。
     const rawMessages = (tuple?.checkpoint.channel_values.messages as BaseMessage[] | undefined) ?? []
 
-    // LangGraph 消息 → 前端格式：role + 文本 + 图片公网 url 列表
+    // LangGraph 消息 → 前端格式：role + 文本 + 图片公网 url 列表 + 思考内容
     return rawMessages
-      .map((msg): { role: "user" | "assistant"; content: string; images: string[] } | null => {
-        const role = msg.type === "human" ? "user" : msg.type === "ai" ? "assistant" : null
-        if (!role) return null
-        // content 可能是纯字符串，也可能是 ContentBlock 数组（多模态/分段），统一摊平成文本
-        const content =
-          typeof msg.content === "string"
-            ? msg.content
-            : msg.content
-                .map((part: ContentBlock) => ("text" in part ? part.text : ""))
-                .join("")
+      .map(
+        (
+          msg
+        ): {
+          role: "user" | "assistant"
+          content: string
+          images: string[]
+          reasoning: string
+        } | null => {
+          const role = msg.type === "human" ? "user" : msg.type === "ai" ? "assistant" : null
+          if (!role) return null
+          // content 可能是纯字符串，也可能是 ContentBlock 数组（多模态/分段），统一摊平成文本
+          const content =
+            typeof msg.content === "string"
+              ? msg.content
+              : msg.content
+                  .map((part: ContentBlock) => ("text" in part ? part.text : ""))
+                  .join("")
 
-        // 图片块形如 { type: "image", url }：上传 OSS 后传的是公网 url，不是 base64，
-        // 所以直接从块里取 url 回显（历史消息刷新后也能看到图）
-        const images: string[] = []
-        if (typeof msg.content !== "string") {
-          for (const part of msg.content) {
-            if (part.type !== "image") continue
-            const url = (part as { url?: unknown }).url
-            if (typeof url === "string") images.push(url)
+          // 思考链：deepseek 在 OpenAI 兼容端点下把思考存进 additional_kwargs.reasoning_content，
+          // 随 AIMessageChunk.concat 一起落到 checkpoint 里，刷新后仍能回显。
+          const rawReasoning = msg.additional_kwargs?.reasoning_content
+          const reasoning = typeof rawReasoning === "string" ? rawReasoning : ""
+
+          // 图片块形如 { type: "image", url }：上传 OSS 后传的是公网 url，不是 base64，
+          // 所以直接从块里取 url 回显（历史消息刷新后也能看到图）
+          const images: string[] = []
+          if (typeof msg.content !== "string") {
+            for (const part of msg.content) {
+              if (part.type !== "image") continue
+              const url = (part as { url?: unknown }).url
+              if (typeof url === "string") images.push(url)
+            }
           }
-        }
 
-        return { role, content, images }
-      })
+          return { role, content, images, reasoning }
+        }
+      )
       .filter(
-        (m): m is { role: "user" | "assistant"; content: string; images: string[] } => m !== null
+        (
+          m
+        ): m is {
+          role: "user" | "assistant"
+          content: string
+          images: string[]
+          reasoning: string
+        } => m !== null
       )
   }
 

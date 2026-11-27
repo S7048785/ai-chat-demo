@@ -4,6 +4,8 @@ import { Hono } from "hono"
 import { chatSchema, chatStreamSchema } from "@/server/api/schemas/ai"
 import { AiService } from "@/server/api/services/ai"
 import { SessionStore } from "@/server/api/services/session-store"
+import { hoistReasoningContent } from "@/server/api/utils/reasoning"
+import { tapStream } from "@/server/api/utils/stream"
 import { toUIMessageStream } from "@ai-sdk/langchain"
 import { createUIMessageStreamResponse } from "ai"
 
@@ -11,6 +13,36 @@ import { createUIMessageStreamResponse } from "ai"
 const toTitle = (text: string) => {
   const oneLine = text.replace(/\s+/g, " ").trim()
   return oneLine.length > 30 ? `${oneLine.slice(0, 30)}…` : oneLine
+}
+
+/** 流式调试日志开关：.env 里加 DEBUG_STREAM=1 打开，不改代码 */
+const DEBUG_STREAM = process.env.DEBUG_STREAM === "1"
+
+/**
+ * 把 LangGraph 的一块原始输出压成一行可读日志。
+ *
+ * streamMode 传数组时，每块形如 [namespace, "messages", [AIMessageChunk, metadata]]，
+ * 其中 text 增量在 chunk.content，用量在 chunk.usage_metadata（最后一块才有）。
+ * 其他模式（values 等）直接 JSON 截断兜底。
+ */
+const describeChunk = (event: unknown): string => {
+  const arr = Array.isArray(event) ? event : []
+  const mode = String(arr.length === 3 ? arr[1] : arr[0])
+  const data = arr.length === 3 ? arr[2] : arr[1]
+
+  // "messages" 模式：data 是 [AIMessageChunk, metadata]
+  const chunk = (Array.isArray(data) ? data[0] : data) as {
+    content?: unknown
+    usage_metadata?: unknown
+  } | null
+
+  if (mode === "messages" && chunk && typeof chunk === "object") {
+    const text = typeof chunk.content === "string" ? chunk.content : JSON.stringify(chunk.content)
+    const usage = chunk.usage_metadata ? ` usage=${JSON.stringify(chunk.usage_metadata)}` : ""
+    return `text=${JSON.stringify(text)}${usage}`
+  }
+
+  return JSON.stringify(data)?.slice(0, 200) ?? "?"
 }
 
 export const aiRoutes = new Hono()
@@ -74,7 +106,13 @@ export const aiRoutes = new Hono()
       isNew ? toTitle(AiService.getUserText(body.messages) || "[图片]") : ""
     )
 
+    // 调试：DEBUG_STREAM=1 时把每个原始 chunk 打出来。
+    // 插在 toUIMessageStream 之前 → 看到的是模型原始输出（含 usage），不是转换后的 UI chunk。
+    const source = DEBUG_STREAM ? stream.pipeThrough(tapStream("chunk", describeChunk)) : stream
+
     return createUIMessageStreamResponse({
-      stream: toUIMessageStream(stream),
+      // 思考内容搬迁必须在 toUIMessageStream 之前：适配器只认 content 里的 reasoning 块，
+      // 不认 deepseek 放在 additional_kwargs.reasoning_content 里的原始形态。
+      stream: toUIMessageStream(source.pipeThrough(hoistReasoningContent())),
     })
   })

@@ -77,6 +77,10 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
           id: `hist-${i}`,
           role: m.role,
           parts: [
+            // 思考链排在正文前，和流式时的 part 顺序保持一致（否则折叠块会跑到回答下面）
+            ...(m.reasoning
+              ? [{ type: "reasoning" as const, text: m.reasoning, state: "done" as const }]
+              : []),
             ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
             // 历史里只存了图片公网 url（没存 mimeType），按图片 part 还原即可；
             // 渲染侧只判 mediaType 的 image/ 前缀

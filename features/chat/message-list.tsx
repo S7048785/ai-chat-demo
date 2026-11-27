@@ -4,7 +4,9 @@ import type { FileUIPart, UIMessage } from "ai"
 import { useStickyScroll } from "@/hooks/use-sticky-scroll"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import { Trace } from "@/components/ui/trace"
 import { Markdown } from "@/components/markdown"
+import { ReasoningLine } from "./reasoning-line"
 import { ThinkingIndicator } from "./thinking-indicator"
 
 /**
@@ -50,6 +52,10 @@ export function MessageList({
             (p): p is FileUIPart => p.type === "file" && p.mediaType.startsWith("image/")
           )
 
+          // 思考链 part：模型开了 enable_thinking 时才会出现。
+          // 一次回复可能有多段 reasoning，每段在同一个 Trace 里占一行。
+          const reasoning = m.parts.filter((p) => p.type === "reasoning")
+
           // 只有「正在生成的最后一条 assistant 消息」才算 animating。
           // 不能把全局 isStreaming 传给所有消息：历史消息内容已固定，却被当成
           // 「未完成的流式文本」处理（Streamdown 会补全未闭合语法），
@@ -86,7 +92,23 @@ export function MessageList({
                     </BubbleContent>
                   </Bubble>
                 ) : (
-                  <Markdown content={text} isAnimating={isThisStreaming} />
+                  <>
+                    {/* 思考链放在正文上方：它是「回答之前」的内容，顺序上先于 markdown */}
+                    {reasoning.length > 0 && (
+                      <Trace>
+                        {reasoning.map((part, i) => (
+                          <ReasoningLine
+                            key={part.id ?? i}
+                            text={part.text}
+                            // state 缺省时按「还在流」处理：只在最后一条 assistant 消息上成立
+                            running={isThisStreaming && part.state !== "done"}
+                          />
+                        ))}
+                      </Trace>
+                    )}
+                    {/* 纯思考阶段 text 为空，别渲染空 markdown 容器占位 */}
+                    {text && <Markdown content={text} isAnimating={isThisStreaming} />}
+                  </>
                 )}
               </MessageContent>
             </Message>
