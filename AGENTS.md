@@ -162,3 +162,4 @@ pnpm dlx shadcn@latest add button        # 新增 shadcn 组件
 - `docs/langchain-initChatModel.md` — `initChatModel` 用法、`baseURL`/`modelKwargs` 传参坑、千问联网与多模态实测。
 - `docs/hono-rpc.md` — Hono RPC（`hc`）完整使用笔记：概念、链式路由导出 AppType、客户端调用、类型推导、流式接口不走 RPC 的边界。
 - `docs/why-ai-sdk-not-langchain-react.md` — 对话流选型备注：为什么用 AI SDK 而不是 `@langchain/react`（含试做过、又回滚的实测成本与结论）。**有人想换之前先读这篇。**
+- `docs/ai-reasoning.md` — 思考链渲染链路：适配器只认 `reasoning.summary`、`contentBlocks` 会被 provider translator 过滤、summary 必须是对象数组，以及前端 part 契约与历史回填。
