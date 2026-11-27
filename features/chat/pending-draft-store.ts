@@ -18,12 +18,6 @@ import type { FileUIPart } from "ai"
  * 为什么用 store 而非 URL query 传首条消息：消息可能很长，URL 有长度上限，
  * 且明文暴露在地址栏/历史记录/日志里。
  */
-/**
- * 待发送的首条消息：文本 + 已上传到 OSS 的图片。
- *
- * 为什么不是单纯的 string：入口页的首条消息也可能带图，只存文本会把图片丢掉。
- * files 里放的是 OSS 公网 url（不是 File / base64），可直接跨路由传。
- */
 export interface PendingMessage {
   text: string
   files: FileUIPart[]
