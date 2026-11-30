@@ -110,7 +110,8 @@ xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
 
 ### 模型初始化
 
-- 用 `initChatModel("deepseek-v4.1-flash-1017", { modelProvider: "openai", ... })`，从 `langchain` 主入口导入。
+- 用 `initChatModel("deepseek-v4.1-flash-1017", { modelProvider: "deepseek", ... })`，从 `langchain` 主入口导入。
+- **`modelProvider` 必须是 `"deepseek"`，不能写 `"openai"`。** 它决定 chunk 上的 `response_metadata.model_provider` 标签，进而决定 core 用哪个 content-block 翻译器；写 `openai` 会让思考链静默失效（表现为前端思考块空白，但 `output_token_details.reasoning` 有值）。详见 `docs/ai-reasoning.md`。
 - **`baseURL` 必须放进 `configuration: { baseURL: "..." }`**，不能放顶层（顶层会被静默丢弃，请求发到 OpenAI 官方报 401）。
 - 端点：`https://maas.qianwenaiapi.com/compatible-mode/v1`，key 用 `DASHSCOPE_API_KEY`。
 - 非标准参数（如联网 `enable_search`）用 `modelKwargs` 透传。
@@ -129,7 +130,7 @@ xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
 
 ## 六、Next.js 16 的坑（本项目已踩过）
 
-- **`next.config.ts` 里设了 `serverExternalPackages: ["langchain", "@langchain/openai", "@langchain/core"]`**。这是为了绕开 Turbopack 打包 `initChatModel` 内部动态 `import(config.package)` 报的 `Cannot find module as expression is too dynamic`。**不要删这行**，否则 `pnpm run dev` / `build` 会挂。
+- **`next.config.ts` 里设了 `serverExternalPackages: ["langchain", "@langchain/openai", "@langchain/deepseek", "@langchain/core"]`**。这是为了绕开 Turbopack 打包 `initChatModel` 内部动态 `import(config.package)` 报的 `Cannot find module as expression is too dynamic`。**不要删这些项**，否则 `pnpm run dev` / `build` 会挂；新增 provider 包时也要同步加进来。
 - 本版本 Next.js 有 breaking change，写代码前先读 `node_modules/next/dist/docs/` 里对应指南，别照搬老版本记忆。
 
 ## 七、常用命令
@@ -162,4 +163,4 @@ pnpm dlx shadcn@latest add button        # 新增 shadcn 组件
 - `docs/langchain-initChatModel.md` — `initChatModel` 用法、`baseURL`/`modelKwargs` 传参坑、千问联网与多模态实测。
 - `docs/hono-rpc.md` — Hono RPC（`hc`）完整使用笔记：概念、链式路由导出 AppType、客户端调用、类型推导、流式接口不走 RPC 的边界。
 - `docs/why-ai-sdk-not-langchain-react.md` — 对话流选型备注：为什么用 AI SDK 而不是 `@langchain/react`（含试做过、又回滚的实测成本与结论）。**有人想换之前先读这篇。**
-- `docs/ai-reasoning.md` — 思考链渲染链路：适配器只认 `reasoning.summary`、`contentBlocks` 会被 provider translator 过滤、summary 必须是对象数组，以及前端 part 契约与历史回填。
+- `docs/ai-reasoning.md` — 思考链渲染链路：为什么 `modelProvider` 必须是 `deepseek`（provider 标签决定 content-block 翻译器）、`ChatDeepSeek` 的注意点、前端 part 契约，以及历史会话如何从 checkpoint 回填思考内容。
