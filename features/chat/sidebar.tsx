@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { Trash2Icon } from "lucide-react"
+import { ListChecksIcon, MoreHorizontalIcon, Trash2Icon } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -12,8 +12,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useSessionsStore } from "./sessions-store"
 import { client } from "./client"
+import { SessionBulkManageDrawer } from "./session-bulk-manage-drawer"
 import type { SessionItem } from "./types"
 
 /**
@@ -21,8 +28,10 @@ import type { SessionItem } from "./types"
  * 放在 app/chat/layout.tsx 里，常驻在 /chat 这一层，子页面共用。
  *
  * 自包含：会话列表从 zustand store 读，当前会话高亮从 URL（useParams）读，
- * 导航用 router.push 改 URL。删除走确认框，确认后调后端 + 乐观移除，
- * 若删的是当前会话则跳回 /chat 入口。
+ * 导航用 router.push 改 URL。
+ *
+ * 每条会话右侧是「更多」菜单：删除此对话（走确认框 → 后端单删 + 乐观移除，
+ * 删的是当前会话则跳回 /chat）与批量管理（打开左侧抽屉，并预勾选本条）。
  */
 export function Sidebar() {
   const router = useRouter()
@@ -35,6 +44,11 @@ export function Sidebar() {
   // open：确认框是否打开；target：要删除的会话（打开时设置，关闭动画期间保留，避免文本闪动）
   const [open, setOpen] = useState(false)
   const [target, setTarget] = useState<SessionItem | null>(null)
+
+  // 批量管理抽屉：bulkOpen 控制开关；selectedIds 是抽屉里的勾选态，
+  // 放在这里因为「打开时预勾选哪条」由触发它的菜单决定，勾选的清空也跟开关同一处处理。
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   const handleNew = () => {
     router.push("/chat")
@@ -55,6 +69,17 @@ export function Sidebar() {
       router.push("/chat")
     }
     setOpen(false)
+  }
+
+  const handleBulkManage = (threadId: string) => {
+    setSelectedIds(new Set([threadId]))
+    setBulkOpen(true)
+  }
+
+  /** 抽屉开关：关闭时清空勾选（含取消按钮、Esc、点遮罩、左滑关闭所有路径） */
+  const handleBulkOpenChange = (next: boolean) => {
+    if (!next) setSelectedIds(new Set())
+    setBulkOpen(next)
   }
 
   return (
@@ -87,23 +112,46 @@ export function Sidebar() {
               >
                 {s.title}
               </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setTarget(s)
-                  setOpen(true)
-                }}
-                aria-label="删除会话"
-                className="mr-1 hidden shrink-0 rounded p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive group-hover:block"
-              >
-                <Trash2Icon className="size-4" />
-              </button>
+              {/* 更多操作：删除此对话 / 批量管理。始终可见但低对比度，避免只在 hover 时才被发现 */}
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="更多操作"
+                      className="mr-1 shrink-0 text-muted-foreground"
+                    />
+                  }
+                >
+                  <MoreHorizontalIcon />
+                </DropdownMenuTrigger>
+                {/* 菜单贴着按钮右侧展开（side=right）：侧栏只有 16rem 宽，
+                    菜单若贴在下方会盖住会话标题，往右飘到聊天区更清爽。
+                    菜单经 Portal 渲染到 body，不会被侧栏的 overflow 裁掉。 */}
+                <DropdownMenuContent side="right" align="start" sideOffset={4}>
+                  <DropdownMenuItem onClick={() => handleBulkManage(s.thread_id)}>
+                    <ListChecksIcon />
+                    批量管理
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => {
+                      setTarget(s)
+                      setOpen(true)
+                    }}
+                  >
+                    <Trash2Icon />
+                    删除此对话
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           ))
         )}
       </div>
 
-      {/* 删除确认框 */}
+      {/* 删除确认框（单条） */}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent showCloseButton={false}>
           <DialogHeader>
@@ -122,6 +170,16 @@ export function Sidebar() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* 批量管理抽屉 */}
+      <SessionBulkManageDrawer
+        open={bulkOpen}
+        onOpenChange={handleBulkOpenChange}
+        sessions={sessions}
+        activeThreadId={activeThreadId}
+        selectedIds={selectedIds}
+        onSelectedChange={setSelectedIds}
+      />
     </aside>
   )
 }

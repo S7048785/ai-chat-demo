@@ -14,6 +14,7 @@ import type { SessionItem } from "@/features/chat/types"
  * - initialized：是否已完成首次拉取（避免重复请求）
  * - init / refreshSessions：拉取清单
  * - removeSession：本地移除一条（删除会话后乐观更新）
+ * - removeSessions：本地移除一批（批量删除后乐观更新）
  */
 interface SessionsState {
   sessions: SessionItem[]
@@ -21,6 +22,7 @@ interface SessionsState {
   init: () => Promise<void>
   refreshSessions: () => Promise<void>
   removeSession: (threadId: string) => void
+  removeSessions: (threadIds: string[]) => void
 }
 
 export const useSessionsStore = create<SessionsState>((set) => ({
@@ -42,6 +44,14 @@ export const useSessionsStore = create<SessionsState>((set) => ({
   removeSession: (threadId) => {
     set((state) => ({
       sessions: state.sessions.filter((s) => s.thread_id !== threadId),
+    }))
+  },
+
+  removeSessions: (threadIds) => {
+    // 用 Set 查表，避免 filter 里嵌套 includes 变成 O(n*m)
+    const removing = new Set(threadIds)
+    set((state) => ({
+      sessions: state.sessions.filter((s) => !removing.has(s.thread_id)),
     }))
   },
 }))
