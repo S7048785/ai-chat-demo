@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
   // 把 langchain 相关包标记为 server external，
   // 避免 Turbopack 打包时对 initChatModel 内部的动态 import(config.package)
   // 报 "Cannot find module as expression is too dynamic"。
-  serverExternalPackages: ["langchain", "@langchain/openai", "@langchain/core"],
+  serverExternalPackages: ["langchain", "@langchain/openai", "@langchain/deepseek", "@langchain/core"],
 }
 
 export default nextConfig

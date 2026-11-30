@@ -4,7 +4,6 @@ import { Hono } from "hono"
 import { chatSchema, chatStreamSchema } from "@/server/api/schemas/ai"
 import { AiService } from "@/server/api/services/ai"
 import { SessionStore } from "@/server/api/services/session-store"
-import { hoistReasoningContent } from "@/server/api/utils/reasoning"
 import { tapStream } from "@/server/api/utils/stream"
 import { toUIMessageStream } from "@ai-sdk/langchain"
 import { createUIMessageStreamResponse } from "ai"
@@ -111,8 +110,9 @@ export const aiRoutes = new Hono()
     const source = DEBUG_STREAM ? stream.pipeThrough(tapStream("chunk", describeChunk)) : stream
 
     return createUIMessageStreamResponse({
-      // 思考内容搬迁必须在 toUIMessageStream 之前：适配器只认 content 里的 reasoning 块，
-      // 不认 deepseek 放在 additional_kwargs.reasoning_content 里的原始形态。
-      stream: toUIMessageStream(source.pipeThrough(hoistReasoningContent())),
+      // 思考内容不需要在这里搬运：模型用 ChatDeepSeek（model_provider = "deepseek"），
+      // 它的 chunk 会被 core 的 deepseek 翻译器翻成 reasoning 内容块，
+      // 适配器直接就能产出 reasoning-delta。详见 docs/ai-reasoning.md。
+      stream: toUIMessageStream(source),
     })
   })

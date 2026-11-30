@@ -20,11 +20,25 @@ export abstract class AiService {
 
   private static async buildAgent() {
     const model = await initChatModel("deepseek-v4.1-flash-1017", {
-      modelProvider: "openai",
+      /**
+       * 必须是 "deepseek"（加载 ChatDeepSeek），不能写 "openai"。
+       *
+       * 思考内容能不能被识别，取决于每个流式 chunk 上的
+       * `response_metadata.model_provider` 这个标签：
+       * - `@langchain/openai` 的转换器把它**硬编码**成 "openai"，core 于是用
+       *   ChatOpenAITranslator —— 它只认 `additional_kwargs.reasoning.summary`，
+       *   完全不理 deepseek 写的 `reasoning_content`，结局是前端思考块空白。
+       * - `ChatDeepSeek` 覆写了 chunk 转换、写入 "deepseek"，core 才会用
+       *   ChatDeepSeekTranslator 把 `reasoning_content` 翻成 reasoning 内容块，
+       *   而这是 `@ai-sdk/langchain` 适配器唯一认可的形态。
+       *
+       * 端点是 OpenAI 兼容协议，所以 `configuration.baseURL` 必须覆盖掉
+       * ChatDeepSeek 默认的 api.deepseek.com。详见 docs/ai-reasoning.md。
+       */
+      modelProvider: "deepseek",
       apiKey: process.env.DASHSCOPE_API_KEY,
       configuration: {
         baseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1",
-
       },
       // 开启联网搜索：enable_search 是百炼/千问平台特有参数，经 modelKwargs 原样透传进请求 body。
       // enable_thinking：模型默认就开思考，这里显式写成 true 是为了让「思考链」能渲染到前端；
@@ -40,6 +54,7 @@ export abstract class AiService {
       // 挂载 SQLite checkpointer：会话记忆存本地 SQLite，重启不丢
       checkpointer: CheckpointerService.getCheckpointer(),
       // systemPrompt: systemPrompt,
+
     })
   }
 
@@ -137,10 +152,15 @@ export abstract class AiService {
                   .map((part: ContentBlock) => ("text" in part ? part.text : ""))
                   .join("")
 
-          // 思考链：deepseek 在 OpenAI 兼容端点下把思考存进 additional_kwargs.reasoning_content，
-          // 随 AIMessageChunk.concat 一起落到 checkpoint 里，刷新后仍能回显。
-          const rawReasoning = msg.additional_kwargs?.reasoning_content
-          const reasoning = typeof rawReasoning === "string" ? rawReasoning : ""
+          // 思考链：checkpoint 里存的是 additional_kwargs.reasoning_content（完整文本，
+          // 随 AIMessageChunk.concat 拼接落盘），而 contentBlocks 由 core 按
+          // model_provider 现算，会把它翻成 reasoning 块（可能不止一个）。
+          // 统一从 contentBlocks 取，和实时流共用同一套翻译器，只有一条规则要记。
+          const reasoning = msg.contentBlocks
+            .filter((part) => part.type === "reasoning")
+            .map((part) => (part as { reasoning?: unknown }).reasoning)
+            .filter((text): text is string => typeof text === "string")
+            .join("")
 
           // 图片块形如 { type: "image", url }：上传 OSS 后传的是公网 url，不是 base64，
           // 所以直接从块里取 url 回显（历史消息刷新后也能看到图）
