@@ -29,6 +29,9 @@ importers:
       '@langchain/core':
         specifier: ^1.5.0
         version: 1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7))
+      '@langchain/deepseek':
+        specifier: ^1.1.26
+        version: 1.1.26(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(undici@8.13.1)
       '@langchain/langgraph-checkpoint':
         specifier: ^1.2.3
         version: 1.2.3(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))
@@ -37,7 +40,7 @@ importers:
         version: 1.1.1(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7))))
       '@langchain/openai':
         specifier: ^1.8.5
-        version: 1.8.5(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(undici@7.30.2)
+        version: 1.8.5(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(undici@8.13.1)
       '@shadcn/react':
         specifier: ^0.3.1
         version: 0.3.1(@types/react@19.3.0)(react@19.3.1)
@@ -768,6 +771,12 @@ packages:
   '@langchain/core@1.5.0':
     resolution: {integrity: sha512-MhkmHmiBr5iNNJNt2OV6JE91953fIVwI4/krM8De4sKjBZTs/aXxAk3iRJ9i7fuUzd4qFHTcUf6e7Fmtp4B9ug==}
     engines: {node: '>=20'}
+
+  '@langchain/deepseek@1.1.26':
+    resolution: {integrity: sha512-xzX2l5jw8+BtKVIFVE/AZpV2e9ho4eZVML8LSzZR3SoTBeHx/hyQllxgL8mt1stLwxrC4T6KDLIVuncFY5mw4w==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@langchain/core': ^1.0.0
 
   '@langchain/langgraph-checkpoint-sqlite@1.1.1':
     resolution: {integrity: sha512-ya2hFwmuXdpIO8qGHzWWyuamyGR+hB8cu6qb+m/+ZPxmMQfQ1mVa/8TQ6F7RCBVKxbunLqDmw1JdmXZueuvfxQ==}
@@ -4345,6 +4354,18 @@ snapshots:
       - openai
       - ws
 
+  '@langchain/deepseek@1.1.26(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(undici@8.13.1)':
+    dependencies:
+      '@langchain/core': 1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7))
+      '@langchain/openai': 1.8.5(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(undici@8.13.1)
+    transitivePeerDependencies:
+      - '@aws-sdk/credential-provider-node'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - google-auth-library
+      - undici
+      - ws
+
   '@langchain/langgraph-checkpoint-sqlite@1.1.1(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(@langchain/langgraph-checkpoint@1.2.3(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7))))':
     dependencies:
       '@langchain/core': 1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7))
@@ -4378,11 +4399,11 @@ snapshots:
       - react
       - react-dom
 
-  '@langchain/openai@1.8.5(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(undici@7.30.2)':
+  '@langchain/openai@1.8.5(@langchain/core@1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7)))(undici@8.13.1)':
     dependencies:
       '@langchain/core': 1.5.0(openai@7.62.0(undici@8.13.1)(zod@4.6.7))
       js-tiktoken: 1.0.21
-      openai: 7.62.0(undici@7.30.2)(zod@4.6.7)
+      openai: 7.62.0(undici@8.13.1)(zod@4.6.7)
       zod: 4.6.7
     transitivePeerDependencies:
       - '@aws-sdk/credential-provider-node'
@@ -6403,16 +6424,10 @@ snapshots:
       is-docker: 2.2.1
       is-wsl: 2.2.0
 
-  openai@7.62.0(undici@7.30.2)(zod@4.6.7):
-    optionalDependencies:
-      undici: 7.30.2
-      zod: 4.6.7
-
   openai@7.62.0(undici@8.13.1)(zod@4.6.7):
     optionalDependencies:
       undici: 8.13.1
       zod: 4.6.7
-    optional: true
 
   ora@8.2.0:
     dependencies:
