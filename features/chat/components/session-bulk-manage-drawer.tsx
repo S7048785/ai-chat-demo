@@ -14,9 +14,9 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { client } from "./client"
-import { useSessionsStore } from "./sessions-store"
-import type { SessionItem } from "./types"
+import { client } from "@/lib/api-client"
+import { useSessionsStore } from "../stores/sessions-store"
+import type { SessionItem } from "../types"
 
 interface SessionBulkManageDrawerProps {
   /** 抽屉开关（受控）：侧边栏「批量管理」菜单项负责打开 */

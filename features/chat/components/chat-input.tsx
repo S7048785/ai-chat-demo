@@ -11,7 +11,7 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group"
 import { ArrowUpIcon, ImagePlusIcon, Loader2Icon, XIcon } from "lucide-react"
-import { useDraftStore } from "./pending-draft-store"
+import { useDraftStore } from "../stores/pending-draft-store"
 
 /** 与后端 OSS 路由的白名单保持一致（server/api/routes/oss.ts） */
 const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/bmp"

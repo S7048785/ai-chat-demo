@@ -1,8 +1,8 @@
 "use client"
 
 import { useEffect } from "react"
-import { useSessionsStore } from "@/features/chat/sessions-store"
-import { Sidebar } from "@/features/chat/sidebar"
+import { useSessionsStore } from "@/features/chat/stores/sessions-store"
+import { Sidebar } from "@/features/chat/components/sidebar"
 
 /**
  * /chat 这一层的 layout：侧边栏常驻，子页面（/chat、/chat/[threadId]）在右侧切换。

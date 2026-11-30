@@ -16,7 +16,7 @@ deepseek（OpenAI 兼容端点）
                           └─ toUIMessageStream()  ← @ai-sdk/langchain
                                └─ SSE: reasoning-start / reasoning-delta / reasoning-end
                                     └─ useChat 组装成 UIMessage.parts 里的 reasoning part
-                                         └─ <Trace> + <ReasoningLine>（features/chat/reasoning-line.tsx）
+                                         └─ <Trace> + <ReasoningLine>（features/chat/components/reasoning-line.tsx）
 ```
 
 **这条链上没有自家代码。** 早先那层 30 行的 `hoistReasoningContent`（把

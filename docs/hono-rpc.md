@@ -81,7 +81,7 @@ export const aiRoutes = new Hono()
 ## 四、前端：创建 hc 客户端
 
 ```ts
-// features/chat/client.ts
+// lib/api-client.ts（全局单例，不属于任何 feature）
 import { hc } from "hono/client"
 import type { AppType } from "@/server/api/index"
 
@@ -201,5 +201,5 @@ export const hcWithType = (...args: Parameters<typeof hc>): Client =>
 ## 九、本项目落地情况
 
 - 后端：`server/api/index.ts` 链式组装 + 导出 `AppType`；`ai.ts` / `oss.ts` 均链式写。
-- 前端：`features/chat/client.ts` 单例 `hc<AppType>("/")`；`types.ts` 用 `InferResponseType` 推导类型。
+- 前端：`lib/api-client.ts` 单例 `hc<AppType>("/")`；`features/chat/types.ts` 用 `InferResponseType` 推导类型。
 - 范围：`GET /ai/sessions`、`GET /ai/sessions/:id/messages` 走 RPC；`/ai/chat-stream/:threadId` 保持 AI SDK 流式。

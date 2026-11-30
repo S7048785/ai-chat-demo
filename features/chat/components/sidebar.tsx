@@ -18,10 +18,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useSessionsStore } from "./sessions-store"
-import { client } from "./client"
+import { useSessionsStore } from "../stores/sessions-store"
+import { client } from "@/lib/api-client"
 import { SessionBulkManageDrawer } from "./session-bulk-manage-drawer"
-import type { SessionItem } from "./types"
+import type { SessionItem } from "../types"
 
 /**
  * 侧边栏：历史会话列表 + 新建按钮。

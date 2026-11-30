@@ -1,7 +1,7 @@
 "use client"
 
 import { hc } from "hono/client"
-import type { AppType } from "@/server/api/index"
+import type { AppType } from "@/server/api"
 
 /**
  * Hono RPC 客户端单例。

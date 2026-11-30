@@ -51,7 +51,11 @@ server/api/                 # 后端（Hono 应用，只在服务端运行）
   services/                 # 业务层：纯业务，不碰 Hono Context
   prompts/                  # system prompt 等提示词
 components/ui/              # shadcn/ui 组件（base-luma，用 `pnpm exec shadcn add` 生成；drawer 来自 basecn）
-features/chat/              # 聊天页模块化拆分后的组件（sidebar/message-list/chat-input/client 等）
+features/chat/              # 聊天域，按职责分目录：
+  components/               #   UI：chat-workspace / chat-input / message-list / sidebar / 批量抽屉 / reasoning-line
+  stores/                   #   zustand 状态：sessions-store（会话清单）/ pending-draft-store（未发送草稿）
+  types.ts                  #   从 RPC 客户端推导的响应类型（SessionItem / HistoryMessage）
+lib/                        # 全局工具：api-client（Hono RPC 单例 hc<AppType>）、utils（再导出 cn）
 docs/                       # 项目踩坑笔记（见下）
 scripts/                    # 一次性脚本（用 pnpm 跑）
 ```

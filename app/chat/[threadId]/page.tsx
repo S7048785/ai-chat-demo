@@ -1,7 +1,7 @@
 "use client"
 
 import { use } from "react"
-import { ChatWorkspace } from "@/features/chat/chat-workspace"
+import { ChatWorkspace } from "@/features/chat/components/chat-workspace"
 
 /**
  * /chat/[threadId] 动态路由页：会话 id 从 URL 读取。

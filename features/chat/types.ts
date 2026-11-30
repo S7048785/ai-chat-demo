@@ -1,5 +1,5 @@
 import type { InferResponseType } from "hono/client"
-import type { client } from "./client"
+import type { client } from "@/lib/api-client"
 
 /**
  * 会话类型从 Hono RPC 客户端自动推导，与后端返回结构保持单一来源，

@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai"
-import { MessageList } from "@/features/chat/message-list"
-import { ChatInput } from "@/features/chat/chat-input"
-import { client } from "@/features/chat/client"
-import { useSessionsStore } from "@/features/chat/sessions-store"
-import { useDraftStore } from "@/features/chat/pending-draft-store"
+import { MessageList } from "./message-list"
+import { ChatInput } from "./chat-input"
+import { client } from "@/lib/api-client"
+import { useSessionsStore } from "../stores/sessions-store"
+import { useDraftStore } from "../stores/pending-draft-store"
 
 /**
  * 聊天主体（不含侧边栏）：状态 + 数据流编排。

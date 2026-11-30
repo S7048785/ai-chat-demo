@@ -1,7 +1,7 @@
 "use client"
 
 import { create } from "zustand"
-import { client } from "@/features/chat/client"
+import { client } from "@/lib/api-client"
 import type { SessionItem } from "@/features/chat/types"
 
 /**

@@ -3,8 +3,8 @@
 import { useCallback } from "react"
 import { useRouter } from "next/navigation"
 import type { FileUIPart } from "ai"
-import { ChatInput } from "@/features/chat/chat-input"
-import { useDraftStore } from "@/features/chat/pending-draft-store"
+import { ChatInput } from "@/features/chat/components/chat-input"
+import { useDraftStore } from "@/features/chat/stores/pending-draft-store"
 
 /**
  * /chat 入口页：还没有会话 id 时进入的「新建会话」引导页。
