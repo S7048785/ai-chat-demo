@@ -34,7 +34,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 | 后端 | Hono + `@hono/vercel` + `@hono/zod-validator` | ^4 / ^1 |
 | AI | `ai`（Vercel AI SDK）+ LangChain | ai@7 / langchain@1.6 |
 | 校验 | zod（前端 + 后端 schema 统一） | ^4 |
-| UI | shadcn/ui（base-nova style，Base UI 底层）+ Tailwind v4 | — |
+| UI | shadcn/ui（base-luma style，Base UI 底层）+ Tailwind v4 | — |
 | 样式工具 | `cn`（`cn` 包，非 clsx+tailwind-merge 手写） | ^0.5 |
 | Markdown | `streamdown`（流式渲染，drop-in 替代 react-markdown） | ^2.8 |
 
