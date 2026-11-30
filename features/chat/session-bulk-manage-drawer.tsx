@@ -5,14 +5,7 @@ import { useRouter } from "next/navigation"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerFooter,
-  DrawerHeader,
-  DrawerTitle,
-} from "@/components/ui/drawer"
+import { Drawer, DrawerDescription, DrawerPopup, DrawerTitle } from "@/components/ui/drawer"
 import {
   Popover,
   PopoverContent,
@@ -44,6 +37,11 @@ interface SessionBulkManageDrawerProps {
 
 /**
  * 会话批量管理抽屉：从左侧滑出，勾选多条历史会话后一次删除。
+ *
+ * 用 basecn 的 Drawer（DrawerPopup 自带 Portal + Backdrop + Viewport）。
+ * 它默认是「整块可滚动」的弹层，这里覆写成 flex 列：标题和底栏固定、
+ * 中间列表单独滚动，会话多时按钮不会跟着滚走。
+ * 列表用 -mx-6 抵消弹层自带的 p-6，让整行 hover 背景铺满抽屉宽度。
  *
  * 勾选态由侧边栏持有（打开时按被点击的会话预勾选），这里只负责渲染与删除，
  * 避免在 effect 里同步 setState 重置选中态。
@@ -106,22 +104,22 @@ export function SessionBulkManageDrawer({
 
   return (
     <Drawer open={open} onOpenChange={handleOpenChange} swipeDirection="left">
-      <DrawerContent>
-        <DrawerHeader className="border-b border-border p-4">
+      <DrawerPopup className="flex flex-col overflow-hidden">
+        <div className="shrink-0 pb-4">
           <DrawerTitle>对话批量管理</DrawerTitle>
           <DrawerDescription className="text-xs">
             勾选需要删除的历史会话，支持多选。
           </DrawerDescription>
-        </DrawerHeader>
+        </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div className="-mx-6 min-h-0 flex-1 overflow-y-auto overscroll-contain">
           {sessions.length === 0 ? (
-            <div className="p-3 text-xs text-muted-foreground">暂无会话</div>
+            <div className="px-6 py-2 text-xs text-muted-foreground">暂无会话</div>
           ) : (
             sessions.map((s) => (
               <label
                 key={s.thread_id}
-                className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-2 hover:bg-muted"
+                className="flex cursor-pointer items-center justify-between gap-3 px-6 py-2 hover:bg-muted"
               >
                 <span
                   className={cn(
@@ -140,10 +138,10 @@ export function SessionBulkManageDrawer({
           )}
         </div>
 
-        {error ? <p className="px-4 pb-1 text-xs text-destructive">{error}</p> : null}
+        {error ? <p className="shrink-0 pt-2 text-xs text-destructive">{error}</p> : null}
 
-        <DrawerFooter className="flex-row items-center justify-between gap-2 border-t border-border p-4">
-          <span className="text-xs text-muted-foreground">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border pt-4">
+          <span className="text-xs text-muted-foreground tabular-nums">
             {`已选 ${selectedIds.size}/${sessions.length}`}
           </span>
           <div className="flex items-center gap-2">
@@ -185,8 +183,8 @@ export function SessionBulkManageDrawer({
               </PopoverContent>
             </Popover>
           </div>
-        </DrawerFooter>
-      </DrawerContent>
+        </div>
+      </DrawerPopup>
     </Drawer>
   )
 }
