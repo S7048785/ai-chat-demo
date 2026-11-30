@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator"
 import { Hono } from "hono"
 
-import { chatSchema, chatStreamSchema } from "@/server/api/schemas/ai"
+import { batchDeleteSessionsSchema, chatSchema, chatStreamSchema } from "@/server/api/schemas/ai"
 import { AiService } from "@/server/api/services/ai"
 import { SessionStore } from "@/server/api/services/session-store"
 import { tapStream } from "@/server/api/utils/stream"
@@ -58,6 +58,22 @@ export const aiRoutes = new Hono()
    */
   .get("/sessions", (c) => {
     return c.json({ sessions: SessionStore.list() })
+  })
+  /**
+   * POST /api/ai/sessions/batch-delete —— 批量删除会话（侧边栏「批量管理」用）。
+   *
+   * 与单条删除做同样的两件事，只是一次请求处理多条：
+   * - SQLite 会话清单（SessionStore.deleteMany，一条 IN 语句）
+   * - SQLite 对话历史 checkpoint（AiService.deleteSessions，串行删）
+   *
+   * 用 POST 而不是带 body 的 DELETE：hc 客户端对 DELETE body 支持不直观，
+   * 且这里本质是「提交一批删除指令」，POST 语义更稳。
+   */
+  .post("/sessions/batch-delete", zValidator("json", batchDeleteSessionsSchema), async (c) => {
+    const { threadIds } = c.req.valid("json")
+    SessionStore.deleteMany(threadIds)
+    await AiService.deleteSessions(threadIds)
+    return c.json({ ok: true, deleted: threadIds.length })
   })
   /**
    * GET /api/ai/sessions/:threadId/messages —— 读某个会话的历史消息（切换回显用）。

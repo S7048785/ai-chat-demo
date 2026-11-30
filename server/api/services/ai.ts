@@ -199,6 +199,19 @@ export abstract class AiService {
     await checkpointer.deleteThread(threadId)
   }
 
+  /**
+   * 批量删除多个会话的对话历史（批量管理用）。
+   *
+   * 刻意串行 await，不用 Promise.all：checkpointer 是同一个 SQLite 文件，
+   * 并发写容易撞 SQLITE_BUSY；会话数量本身是人点出来的，串行开销可忽略。
+   */
+  static async deleteSessions(threadIds: string[]) {
+    const checkpointer = CheckpointerService.getCheckpointer()
+    for (const threadId of threadIds) {
+      await checkpointer.deleteThread(threadId)
+    }
+  }
+
   static async chat(input: ChatRequest, threadId: string) {
     const agent = await AiService.getAgent()
 

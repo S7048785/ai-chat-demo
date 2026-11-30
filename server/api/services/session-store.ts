@@ -91,4 +91,15 @@ export abstract class SessionStore {
     const db = SessionStore.getDb()
     db.prepare("DELETE FROM sessions WHERE thread_id = ?").run(threadId)
   }
+
+  /**
+   * 批量删除会话清单条目（批量管理用）。
+   * 用一条 IN 语句搞定，避免 N 次 prepare/execute；空数组直接返回。
+   */
+  static deleteMany(threadIds: string[]) {
+    if (threadIds.length === 0) return
+    const db = SessionStore.getDb()
+    const placeholders = threadIds.map(() => "?").join(", ")
+    db.prepare(`DELETE FROM sessions WHERE thread_id IN (${placeholders})`).run(...threadIds)
+  }
 }

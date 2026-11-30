@@ -63,3 +63,14 @@ export const chatStreamSchema = z.object({
 
 /** 由 chatStreamSchema 推导出的 TypeScript 类型，service 层直接使用 */
 export type ChatStreamRequest = z.infer<typeof chatStreamSchema>
+
+/**
+ * POST /ai/sessions/batch-delete 请求体：批量删除会话。
+ * 至少一个 threadId，避免空数组打一次无意义的请求。
+ */
+export const batchDeleteSessionsSchema = z.object({
+  threadIds: z.array(z.string().min(1)).min(1, "threadIds 不能为空"),
+})
+
+/** 由 batchDeleteSessionsSchema 推导出的 TypeScript 类型，service 层直接使用 */
+export type BatchDeleteSessionsRequest = z.infer<typeof batchDeleteSessionsSchema>
