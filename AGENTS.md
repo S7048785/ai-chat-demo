@@ -12,8 +12,6 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # AGENTS.md — 项目协作指南
 
-给在本仓库工作的 AI 编码助手看的说明。读完再动手。
-
 ## 一、这是什么项目
 
 一个 Next.js（App Router）+ Hono + LangChain 的 AI 聊天 demo。核心能力：
@@ -21,7 +19,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 前端用 **AI SDK（`ai` + `@ai-sdk/react`）** 做流式对话，页面在 `app/chat/page.tsx`。
 - 后端用 **Hono**（挂在 Next.js catch-all 路由上）提供 `/api/*` 接口。
 - AI 层用 **LangChain agent**（`createAgent` + `initChatModel`）接 DeepSeek，走阿里百炼的 OpenAI 兼容端点。
-- 短期记忆用 **MemorySaver**（进程内内存 checkpointer），按 `thread_id` 隔离会话。
+- 短期记忆用 **`SqliteSaver`**（LangGraph checkpointer，落 `data/checkpoints.sqlite`），按 `thread_id` 隔离会话。
 - 图片上传走**阿里云 OSS**。
 
 ## 二、技术栈速查
@@ -52,36 +50,15 @@ server/api/                 # 后端（Hono 应用，只在服务端运行）
   schemas/                  # zod schema + 推导出的类型
   services/                 # 业务层：纯业务，不碰 Hono Context
   prompts/                  # system prompt 等提示词
-components/ui/              # shadcn/ui 组件（用 `shadcn@latest add` 生成）
+components/ui/              # shadcn/ui 组件（base-luma，用 `pnpm exec shadcn add` 生成；drawer 来自 basecn）
 features/chat/              # 聊天页模块化拆分后的组件（sidebar/message-list/chat-input/client 等）
 docs/                       # 项目踩坑笔记（见下）
 scripts/                    # 一次性脚本（用 pnpm 跑）
 ```
 
-### 分层硬规则（改动时务必遵守）
+### 分层硬规则
 
-1. **`server/api/index.ts` 只做组装**：`basePath("/api")` 在这里统一加，子路由里不要重复写 `/api` 前缀。新路由通过 `.route("/xx", xxRoutes)` 挂载。
-2. **路由层不写业务逻辑**：`routes/` 只负责接请求、`zValidator` 校验、调 service、返回。
-3. **业务逻辑放 `services/`**：不 import Hono 的 Context，只依赖 schema 推导出的类型（如 `ChatRequest`）。
-4. **Service 用 `abstract class` 作静态方法容器**：`abstract` 表示禁止实例化，方法全 `static`，单例用 `private static` 字段惰性创建。
-5. **校验统一用 zod**：schema 放 `schemas/`，独立成文件方便复用；类型用 `z.infer<typeof schema>` 推导，不要手写接口。
-6. **路由必须链式写**（Hono RPC 类型推导的前提）：`get/post/route` 的返回值携带合并后的 Schema，分步调用（`app.get(...)` 单独一行）会丢弃返回值，导致 `typeof app` 的 Schema 为空、前端 `hc<AppType>` 推导成 `unknown`。`index.ts` 里用 `const routes = new Hono().basePath("/api").get(...).route(...)` 链式，然后 `export const app = routes` + `export type AppType = typeof routes`。详见 `docs/hono-rpc.md`。
-
-### 请求校验示例（新增接口照这个来）
-
-```ts
-// schemas/xxx.ts
-export const xxxSchema = z.object({ /* ... */ })
-export type XxxRequest = z.infer<typeof xxxSchema>
-
-// routes/xxx.ts
-import { zValidator } from "@hono/zod-validator"
-xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
-  const body = c.req.valid("json")   // 已校验 + 有类型推导
-  const result = await XxxService.doThing(body)
-  return c.json(result)
-})
-```
+强制的分层约束（组装层只做组装、路由不写业务、service 不碰 Context、校验统一 zod、路由链式写以保住 RPC 类型）已搬到 **`ROLE.md` 第一节**，动手前先读。
 
 ## 四、AI 对话的关键设计（改前必读）
 
@@ -104,9 +81,10 @@ xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
 
 ### 短期记忆（checkpointer）
 
-- `MemorySaver` 存进程内存，**服务重启即清零**。要持久化需换 `SqliteSaver`。
+- 用 **`SqliteSaver`**（`@langchain/langgraph-checkpoint-sqlite`），数据在 `data/checkpoints.sqlite`，**服务重启不丢**。`MemorySaver` 是进程内存版，换回去历史就随重启清零。
+- `data/checkpoints.sqlite` 与 `data/sessions.sqlite`（会话清单）**必须分文件**：两个独立 better-sqlite3 连接并发写同一文件会 `SQLITE_BUSY`。
 - `thread_id` 是会话隔离键：相同 = 续历史，不同 = 各自独立。
-- **`CheckpointerService` 必须用模块级单例 + `globalThis` 缓存**（避免 Next.js HMR 热重载导致记忆丢失）。不要每次请求 new 一个。
+- **`CheckpointerService` 必须用模块级单例 + `globalThis` 缓存**：避免 Next.js HMR 热重载时重复建连接。不要每次请求 new 一个。
 
 ### 模型初始化
 
@@ -119,14 +97,12 @@ xxxRoutes.post("/xxx", zValidator("json", xxxSchema), async (c) => {
 
 ### 模型与联网搜索硬规则
 
-> **改模型 / 端点 / 联网配置前，必须先读 `docs/ai-model-rules.md`。** 里面是踩坑后固化下来的强制约定（模型固定 deepseek、联网开关不能丢、判断联网看 `prompt_tokens`、改前先 A/B 实测）。别凭记忆或模型自述下结论，否则会重犯已踩过的坑。
+改模型 / 端点 / 联网配置前，先看 **`ROLE.md` 第二节**（模型固定 deepseek、联网开关不能丢、判断联网看 `prompt_tokens`、改前先 A/B 实测），细节在 `docs/ai-model-rules.md`。
 
 ## 五、环境变量（.env）
 
 - `DASHSCOPE_API_KEY` — 阿里百炼 key（AI 对话）。
 - `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_REGION` / `OSS_BUCKET` / `OSS_ENDPOINT` — 阿里云 OSS 上传。
-
-> ⚠️ 注意：`.env` 里含真实密钥，**已在 .gitignore 中**（`.env*`），不要提交、不要贴进代码或文档、不要打印到日志/返回值。`server/api/index.ts` 里 `app.get("/")` 目前直接返回了 `process.env.DASHSCOPE_API_KEY`（`{ message: ... }`），这是明显的密钥泄露，待清理——改动需用户确认。
 
 ## 六、Next.js 16 的坑（本项目已踩过）
 
@@ -144,7 +120,9 @@ pnpm test          # 跑一遍测试（vitest run）
 pnpm test:watch    # 测试 watch 模式
 
 pnpm dlx tsx scripts/test-langchain.ts   # 跑 LangChain 连通性测试脚本
-pnpm dlx shadcn@latest add button        # 新增 shadcn 组件
+pnpm exec shadcn add button              # 新增 shadcn 组件（用本地已装的 shadcn 版本）
+pnpm exec shadcn apply luma              # 切组件风格（preset 名不带 base- 前缀，写 base-luma 会报错）
+pnpm exec shadcn add https://basecn.dev/r/drawer-base.json   # 装 basecn 的 drawer（覆盖 components/ui/drawer.tsx）
 ```
 
 ## 八、代码风格约定
@@ -155,12 +133,3 @@ pnpm dlx shadcn@latest add button        # 新增 shadcn 组件
 - 路径别名 `@/*` 指向项目根（见 `tsconfig.json` 的 `paths`）。
 - 中文注释、中文回复；注释解释「为什么」而非「做了什么」。
 - 表单/接口校验统一 zod，避免手写冗余判断。
-
-## 九、踩坑笔记（docs/）
-
-项目里 `docs/` 是踩坑归档，遇到同类问题先查，有新的坑也要补充进去：
-
-- `docs/langchain-initChatModel.md` — `initChatModel` 用法、`baseURL`/`modelKwargs` 传参坑、千问联网与多模态实测。
-- `docs/hono-rpc.md` — Hono RPC（`hc`）完整使用笔记：概念、链式路由导出 AppType、客户端调用、类型推导、流式接口不走 RPC 的边界。
-- `docs/why-ai-sdk-not-langchain-react.md` — 对话流选型备注：为什么用 AI SDK 而不是 `@langchain/react`（含试做过、又回滚的实测成本与结论）。**有人想换之前先读这篇。**
-- `docs/ai-reasoning.md` — 思考链渲染链路：为什么 `modelProvider` 必须是 `deepseek`（provider 标签决定 content-block 翻译器）、`ChatDeepSeek` 的注意点、前端 part 契约，以及历史会话如何从 checkpoint 回填思考内容。
