@@ -8,6 +8,7 @@ import { ChatInput } from "./chat-input"
 import { client } from "@/lib/api-client"
 import { useSessionsStore } from "../stores/sessions-store"
 import { useDraftStore } from "../stores/pending-draft-store"
+import { useModelOptionsStore } from "../stores/model-options-store"
 
 /**
  * 聊天主体（不含侧边栏）：状态 + 数据流编排。
@@ -50,6 +51,14 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
             return {
               body: {
                 messages: lastUser ? [lastUser] : [],
+                /**
+                 * 用 getState 读而不是闭包捕获 state：
+                 * transport 只依赖 threadId 创建一次，闭包里的值会一直停在创建那一刻；
+                 * getState 在每次发请求时才取值，切换开关立刻对下一轮生效，
+                 * 也不需要因为开关变化重建 transport。
+                 */
+                thinking: useModelOptionsStore.getState().thinking,
+                search: useModelOptionsStore.getState().search,
               },
             }
           },

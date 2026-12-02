@@ -59,6 +59,18 @@ const uiMessageSchema = z.custom<UIMessage>(
  */
 export const chatStreamSchema = z.object({
   messages: z.array(uiMessageSchema).min(1, "messages 不能为空"),
+  /**
+   * 本轮是否开启模型思考（深度思考）。
+   * 不传默认 true —— 与接入 middleware 前的行为一致，老调用方不受影响。
+   * 关闭后没有 reasoning 数据，前端思考块不会渲染，代价是每轮少约 40% 延迟。
+   */
+  thinking: z.boolean().default(true),
+  /**
+   * 本轮是否开启联网搜索。
+   * 不传默认 true —— 保持接入前的行为（一直联网）。
+   * 关闭后 prompt_tokens 从约 7000 掉到约 49，模型只凭训练数据作答，不会带 [n] 引用。
+   */
+  search: z.boolean().default(true),
 })
 
 /** 由 chatStreamSchema 推导出的 TypeScript 类型，service 层直接使用 */

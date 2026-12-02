@@ -10,8 +10,24 @@ import {
   InputGroupButton,
   InputGroupTextarea,
 } from "@/components/ui/input-group"
-import { ArrowUpIcon, ImagePlusIcon, Loader2Icon, XIcon } from "lucide-react"
+import {
+  ArrowUpIcon,
+  BrainIcon,
+  GlobeIcon,
+  ImagePlusIcon,
+  Loader2Icon,
+  PlusIcon,
+  XIcon,
+} from "lucide-react"
+import { cn } from "@/lib/utils"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useDraftStore } from "../stores/pending-draft-store"
+import { useModelOptionsStore } from "../stores/model-options-store"
 
 /** 与后端 OSS 路由的白名单保持一致（server/api/routes/oss.ts） */
 const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/bmp"
@@ -65,6 +81,12 @@ export function ChatInput({
   const draft = useDraftStore((s) => s.drafts[draftKey] ?? "")
   const setDraft = useDraftStore((s) => s.setDraft)
   const clearDraft = useDraftStore((s) => s.clearDraft)
+
+  // 本轮模型开关：思考默认关（快），联网默认开（保持原行为）
+  const thinking = useModelOptionsStore((s) => s.thinking)
+  const toggleThinking = useModelOptionsStore((s) => s.toggleThinking)
+  const search = useModelOptionsStore((s) => s.search)
+  const toggleSearch = useModelOptionsStore((s) => s.toggleSearch)
 
   const [images, setImages] = useState<PendingImage[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -234,19 +256,82 @@ export function ChatInput({
           onKeyDown={handleKeyDown}
           placeholder="输入消息..."
           aria-label="消息"
-          className="min-h-14"
+          className="field-sizing-content min-h-[2lh] max-h-[7lh]"
           disabled={disabled}
         />
         <InputGroupAddon align="block-end" className="pt-1">
+          {/* 「+」聚合次要入口：图片上传收进菜单，不再单独占一个图标位 */}
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <InputGroupButton
+                  type="button"
+                  size="xs"
+                  disabled={disabled}
+                  aria-label="更多输入选项"
+                  className="text-muted-foreground"
+                />
+              }
+            >
+              <PlusIcon className="size-6" />
+            </DropdownMenuTrigger>
+            {/* 输入框贴在页面底部，菜单向上弹；宽度写死，否则会跟着 1 个图标的锚点一样窄 */}
+            <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-48">
+              <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+                <ImagePlusIcon />
+                上传图片
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* 深度思考是高频开关，留在工具行、带文字，不塞进菜单 */}
           <InputGroupButton
             type="button"
-            size="icon-sm"
+            size="md"
             disabled={disabled}
-            onClick={() => fileInputRef.current?.click()}
+            aria-pressed={thinking}
+            title={
+              thinking
+                ? "深度思考：已开启（先推理再回答，每轮多约 40% 延迟）"
+                : "深度思考：已关闭（直接回答，更快）"
+            }
+            onClick={toggleThinking}
+            className={cn(
+              "py-4",
+              thinking
+                ? // 激活态：浅蓝底 + 蓝色文字 + 文字/图标光晕。
+                  // hover 要自己指定蓝色底色，否则 ghost 的 hover:bg-muted 会把蓝底盖掉
+                  "[text-shadow:0_0_10px_rgba(56,189,248,0.55)] [&_svg]:drop-shadow-[0_0_6px_rgba(56,189,248,0.6)]  text-sky-500!"
+                : "text-muted-foreground"
+            )}
           >
-            <ImagePlusIcon />
-            <span className="sr-only">上传图片</span>
+            <BrainIcon />
+            深度思考
           </InputGroupButton>
+
+          {/* 联网搜索：同样是开关，留在工具行；用青绿与蓝色思考区分 */}
+          <InputGroupButton
+            type="button"
+            size="md"
+            disabled={disabled}
+            aria-pressed={search}
+            title={
+              search
+                ? "联网搜索：已开启（会注入检索资料，回答带 [n] 引用）"
+                : "联网搜索：已关闭（只用训练数据作答）"
+            }
+            onClick={toggleSearch}
+            className={cn(
+              "py-4",
+              search
+                ? "[text-shadow:0_0_10px_rgba(45,212,191,0.55)] [&_svg]:drop-shadow-[0_0_6px_rgba(45,212,191,0.6)]  text-teal-500!"
+                : "text-muted-foreground"
+            )}
+          >
+            <GlobeIcon />
+            联网搜索
+          </InputGroupButton>
+
           <InputGroupButton
             type="submit"
             variant="default"

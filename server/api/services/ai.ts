@@ -1,9 +1,14 @@
+import {
+  createModelOptionsMiddleware,
+  modelOptionsContextSchema,
+} from "@/server/api/middleware/model-options"
 import type { ChatRequest, ChatStreamRequest } from "@/server/api/schemas/ai"
 import { CheckpointerService } from "@/server/api/services/checkpointer"
 import { toBaseMessages } from "@ai-sdk/langchain"
 import { type BaseMessage, type ContentBlock } from "@langchain/core/messages"
 import { createAgent, initChatModel } from "langchain"
 import type { UIMessage } from "ai"
+import { createModelMaxLimitMiddleware } from "@/server/api/middleware/model-max-limit"
 
 /**
  * AI 业务层：真正调用模型服务的逻辑。
@@ -18,8 +23,8 @@ export abstract class AiService {
   // 创建后缓存，后续请求复用同一个 agent（含同一个 checkpointer 连接）。
   private static agentPromise: ReturnType<typeof AiService.buildAgent> | null = null
 
-  private static async buildAgent() {
-    const model = await initChatModel("deepseek-v4.1-flash-1017", {
+  private static async createModel() {
+    return initChatModel("deepseek-v4.1-flash-1017", {
       /**
        * 必须是 "deepseek"（加载 ChatDeepSeek），不能写 "openai"。
        *
@@ -40,17 +45,25 @@ export abstract class AiService {
       configuration: {
         baseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1",
       },
-      // 开启联网搜索：enable_search 是百炼/千问平台特有参数，经 modelKwargs 原样透传进请求 body。
-      // enable_thinking：模型默认就开思考，这里显式写成 true 是为了让「思考链」能渲染到前端；
-      // 代价是每轮多约 40% 延迟（实测 606ms → 992ms），不想看思考链时把它改回 false。
+      // 联网搜索与思考开关都是 modelKwargs 里的参数，基线值给「都开」，
+      // 实际每轮由 middleware 按 context 覆盖；覆盖失效时也能回落到基线，不会静默关掉能力。
       modelKwargs: {
         enable_search: true,
-        enable_thinking: true
+        enable_thinking: true,
       },
+      // 允许 middleware 在运行时覆盖 modelKwargs（思考 / 联网开关）。
+      // 不声明这个字段，withConfig 传进来的参数会被 ConfigurableModel 静默过滤掉。
+      configurableFields: ["modelKwargs"],
     })
+  }
 
+  private static async buildAgent() {
     return createAgent({
-      model,
+      model: await AiService.createModel(),
+      // context 契约与 middleware 共用同一份 schema，保证 streamChat 传 context 时类型对得上
+      contextSchema: modelOptionsContextSchema,
+      // 动态开关：按 context 里的 search / thinking 覆盖本轮请求的 enable_search / enable_thinking
+      middleware: [createModelOptionsMiddleware(), createModelMaxLimitMiddleware(2)],
       // 挂载 SQLite checkpointer：会话记忆存本地 SQLite，重启不丢
       checkpointer: CheckpointerService.getCheckpointer(),
       // systemPrompt: systemPrompt,
@@ -99,6 +112,8 @@ export abstract class AiService {
       {
         streamMode: ["messages"],
         configurable: { thread_id: threadId },
+        // 本轮是否开思考 / 联网由接口参数决定，middleware 据此覆盖请求的 enable_*
+        context: { thinking: input.thinking, search: input.search },
       }
     )
   }
@@ -218,9 +233,10 @@ export abstract class AiService {
     // 以 thread_id 作为会话隔离键调用 agent：
     // - 相同 thread_id → checkpointer 自动载入历史，续上上下文
     // - 不同 thread_id → 各自独立的记忆
+    // context 必填（middleware 的 contextSchema 没有默认值）：非流式端点没有开关参数，固定都开
     const result = await agent.invoke(
       { messages: [{ role: "user", content: input.text }] },
-      { configurable: { thread_id: threadId } }
+      { configurable: { thread_id: threadId }, context: { thinking: true, search: true } }
     )
 
     // 取最后一条 AI 回复作为本次输出

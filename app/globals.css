@@ -151,3 +151,8 @@
     @apply font-sans;
     }
 }
+
+textarea::-webkit-scrollbar {
+    display: none;
+    /* 或者设置 width: 0; height: 0; */
+}

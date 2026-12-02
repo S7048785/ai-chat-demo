@@ -86,12 +86,12 @@ export function Sidebar() {
     <aside className="flex w-64 flex-col border-r border-border bg-muted/40">
       <div className="flex items-center justify-between border-b border-border p-3">
         <span className="text-sm font-medium">历史会话</span>
-        <button
+        <Button
           onClick={handleNew}
-          className="rounded-md bg-primary px-2 py-1 text-xs text-primary-foreground hover:opacity-90"
+          className=""
         >
           新建
-        </button>
+        </Button>
       </div>
       <div className="flex-1 overflow-y-auto">
         {sessions.length === 0 ? (
