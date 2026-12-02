@@ -63,7 +63,7 @@ deepseek（OpenAI 兼容端点）
 
 它原生处理 `delta.reasoning_content`，`@ai-sdk/deepseek` 还支持
 `providerOptions.deepseek.thinking`。换成它们是「官方路线」，但会丢掉
-LangChain agent + checkpointer 那套会话记忆（见 AGENTS.md 第四节），
+LangChain agent + checkpointer 那套会话记忆（见 `docs/ai-memory.md`），
 属于架构级改动，不做。
 
 ## 四、`ChatDeepSeek` 的几个注意点

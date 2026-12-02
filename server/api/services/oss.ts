@@ -3,7 +3,7 @@ import OSS from "ali-oss"
 /**
  * OSS 业务层：封装阿里云 OSS 的上传逻辑。
  *
- * 设计约定（与 services/ai.ts 一致）：
+ * 设计约定（与 server/api/ai/ai-service.ts 一致）：
  * - 纯业务，不 import Hono 的 Context。
  * - 用 abstract class 作「静态方法容器」：abstract 表示禁止实例化，
  *   所有方法都是 static，单例用 static 私有字段承载。

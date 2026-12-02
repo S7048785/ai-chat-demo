@@ -11,13 +11,6 @@ import { mkdirSync } from "node:fs"
  *
  * 两个 SQLite 文件分开存放（data/sessions.sqlite 与 data/checkpoints.sqlite），
  * 避免两个独立连接并发写同一文件导致 SQLITE_BUSY 锁冲突。
- *
- * 为什么用 better-sqlite3 而不是 bun:sqlite：
- * - Next.js 服务端跑在 Node runtime（Turbopack 编译后用 Node 执行），
- *   bun:sqlite 只在 bun runtime 可用，Node 里会报 Cannot find module。
- * - better-sqlite3 是纯 Node 原生库，Next.js 服务端可直接用。
- *
- * 封装约定：与其他 service 一致，用 abstract class 作静态方法容器。
  */
 
 export interface SessionListItem {

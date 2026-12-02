@@ -7,7 +7,7 @@
  * 判断依据是原始请求 body 里的 enable_search / enable_thinking，
  * 以及响应的 input_tokens —— 联网开启时会注入检索资料，input_tokens 会从约 50 涨到数千。
  *
- * 注意：middleware 与模型配置在这里内联了一份，和 server/api/middleware/model-options.ts 保持一致。
+ * 注意：middleware 与模型配置在这里内联了一份，和 server/api/ai/middleware/model-options.ts 保持一致。
  */
 import { HumanMessage } from "@langchain/core/messages"
 import { createAgent, createMiddleware, initChatModel } from "langchain"

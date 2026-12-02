@@ -32,7 +32,7 @@ if (!API_KEY) {
   process.exit(1)
 }
 
-/** 与思考无关的固定 modelKwargs（照 AiService.buildAgent 的配置），覆盖时一起带上，别丢联网 */
+/** 与思考无关的固定 modelKwargs（照 server/api/ai/agent.ts 的配置），覆盖时一起带上，别丢联网 */
 const BASE_MODEL_KWARGS = { enable_search: true }
 
 const createModel = () =>

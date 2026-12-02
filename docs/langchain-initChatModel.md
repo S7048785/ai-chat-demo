@@ -1,7 +1,8 @@
 # LangChain `initChatModel` 使用笔记
 
-> 基于 `@langchain/openai@1.8.5` + `langchain@1.6.7`，接千问/阿里百炼兼容端点实测。
+> 基于 `@langchain/deepseek@1.1.26` + `langchain@1.6.7`，接千问/阿里百炼兼容端点实测。
 > 环境变量：`DASHSCOPE_API_KEY`（阿里百炼 key）。
+
 
 ## 一、`initChatModel` 是什么
 
@@ -11,7 +12,7 @@
 import { initChatModel } from "langchain"   // 主入口直接导出
 
 const model = await initChatModel("deepseek-v4.1-flash-1017", {
-  modelProvider: "openai",
+  modelProvider: "deepseek", 
   apiKey: process.env.DASHSCOPE_API_KEY,
   configuration: { baseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1" },
 })
@@ -20,29 +21,9 @@ const model = await initChatModel("deepseek-v4.1-flash-1017", {
 **两个易错点：**
 
 1. `initChatModel` 从 `langchain` 主入口导入即可（已 re-export），**不要**写成 `langchain/chat_models`（不带 `universal`，会报 `Cannot find module`）。
-2. 我们接的是 OpenAI 兼容端点，必须显式写 `modelProvider: "openai"`。否则模型名带 `deepseek` 会被推断成 `deepseek` provider，去找没安装的 `@langchain/deepseek` 包。
+2. `modelProvider` **必须显式写**，不能靠模型名推断（名字里带 `deepseek` 会被推断成 `deepseek` provider）。写什么值取决于要不要思考链：`"deepseek"` 才有 reasoning 块的翻译器，`"openai"` 会让思考链静默失效。
 
-## 二、参数到底怎么传（本次最大坑）
-
-`initChatModel` 的第二参数字段会被**原样展开**传给底层 provider 的构造器（源码：`new ChatOpenAI({ model, ...passedParams })`）。
-
-但 `@langchain/openai@1.8.x` 有个 **breaking change**：
-
-| 参数 | 正确写法 | 错误写法（会静默失效） |
-|---|---|---|
-| 端点地址 | `configuration: { baseURL: "..." }` | ~~`baseURL: "..."`（顶层）~~ |
-| API key | `apiKey: "..."` | — |
-| 非标准参数（如千问的联网） | `modelKwargs: { enable_search: true }` | ~~直接顶层 `enable_search`~~ |
-
-> 顶层 `baseURL` 会被**静默丢弃**，请求发到 OpenAI 官方 → 报 OpenAI 的 401，极具迷惑性。
-> Python / 旧版 JS 的 `base_url`、`extra_body` 写法在新版 JS 里不适用。
-
-**字段对应关系：**
-
-- `configuration`：透传给底层 OpenAI SDK 客户端（`baseURL`、`timeout` 等连接层配置）。
-- `modelKwargs`：透传进**请求 body** 的额外字段（源码 `...this.modelKwargs` 展开），用于框架没显式定义、但平台 API 支持的参数。
-
-## 三、三个能力示例
+## 二、三个能力示例
 
 ```ts
 // 1. 基础对话
@@ -54,7 +35,7 @@ console.log(res.content)
 
 // 2. 联网搜索（千问平台：modelKwargs 里开 enable_search）
 const searchModel = await initChatModel("deepseek-v4.1-flash-1017", {
-  modelProvider: "openai",
+  modelProvider: "openai",   // ← 历史写法，现在是 "deepseek"
   apiKey: process.env.DASHSCOPE_API_KEY,
   configuration: { baseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1" },
   modelKwargs: { enable_search: true },
@@ -72,7 +53,7 @@ const r3 = await model.invoke([
 ])
 ```
 
-## 四、实测结论
+## 三、实测结论
 
 | 能力 | 是否支持 | 开启方式 |
 |---|---|---|
@@ -82,7 +63,7 @@ const r3 = await model.invoke([
 
 - `deepseek-v4.1-flash-1017` 模型本身**不内置联网**（知识截止 2024-06），联网靠平台 `enable_search` 检索注入。
 
-## 五、联网搜索（enable_search）实测验证
+## 四、联网搜索（enable_search）实测验证
 
 > 2026-11-25 实测，用于纠正一个容易误判的点。
 

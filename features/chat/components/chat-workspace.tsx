@@ -17,9 +17,7 @@ import { useModelOptionsStore } from "../stores/model-options-store"
  * threadId 一定存在（由 URL 派生并传入），因此 useChat 的 transport api 始终是
  * 带真实 threadId 的完整 URL，不会出现空串占位导致的 404。
  *
- * 首条消息：入口页 /chat 生成 id 后把首条消息写入 zustand pending（待发送）再跳转，
- * 本组件挂载时 consumePending 取走（读后即清空，保证只发一次）并自动发送。
- * 用 store 而非 URL query 是因为消息可能很长（URL 有长度上限、明文暴露在日志）。
+ * 首条消息：入口页 /chat 生成 id 后把首条消息写入 zustand pending（待发送）再跳转
  */
 /**
  * 统一构造 sendMessage 入参：

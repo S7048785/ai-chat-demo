@@ -1,14 +1,9 @@
-import {
-  createModelOptionsMiddleware,
-  modelOptionsContextSchema,
-} from "@/server/api/middleware/model-options"
+import { AgentFactory } from "@/server/api/ai/agent"
+import { CheckpointerService } from "@/server/api/ai/checkpointer"
 import type { ChatRequest, ChatStreamRequest } from "@/server/api/schemas/ai"
-import { CheckpointerService } from "@/server/api/services/checkpointer"
 import { toBaseMessages } from "@ai-sdk/langchain"
 import { type BaseMessage, type ContentBlock } from "@langchain/core/messages"
-import { createAgent, initChatModel } from "langchain"
 import type { UIMessage } from "ai"
-import { createModelMaxLimitMiddleware } from "@/server/api/middleware/model-max-limit"
 
 /**
  * AI 业务层：真正调用模型服务的逻辑。
@@ -19,83 +14,15 @@ import { createModelMaxLimitMiddleware } from "@/server/api/middleware/model-max
  *   所有方法都是 static，单例用 static 私有字段承载。
  */
 export abstract class AiService {
-  // 惰性单例：模型初始化是异步的，首次调用时才真正创建 agent。
-  // 创建后缓存，后续请求复用同一个 agent（含同一个 checkpointer 连接）。
-  private static agentPromise: ReturnType<typeof AiService.buildAgent> | null = null
-
-  private static async createModel() {
-    return initChatModel("deepseek-v4.1-flash-1017", {
-      /**
-       * 必须是 "deepseek"（加载 ChatDeepSeek），不能写 "openai"。
-       *
-       * 思考内容能不能被识别，取决于每个流式 chunk 上的
-       * `response_metadata.model_provider` 这个标签：
-       * - `@langchain/openai` 的转换器把它**硬编码**成 "openai"，core 于是用
-       *   ChatOpenAITranslator —— 它只认 `additional_kwargs.reasoning.summary`，
-       *   完全不理 deepseek 写的 `reasoning_content`，结局是前端思考块空白。
-       * - `ChatDeepSeek` 覆写了 chunk 转换、写入 "deepseek"，core 才会用
-       *   ChatDeepSeekTranslator 把 `reasoning_content` 翻成 reasoning 内容块，
-       *   而这是 `@ai-sdk/langchain` 适配器唯一认可的形态。
-       *
-       * 端点是 OpenAI 兼容协议，所以 `configuration.baseURL` 必须覆盖掉
-       * ChatDeepSeek 默认的 api.deepseek.com。详见 docs/ai-reasoning.md。
-       */
-      modelProvider: "deepseek",
-      apiKey: process.env.DASHSCOPE_API_KEY,
-      configuration: {
-        baseURL: "https://maas.qianwenaiapi.com/compatible-mode/v1",
-      },
-      // 联网搜索与思考开关都是 modelKwargs 里的参数，基线值给「都开」，
-      // 实际每轮由 middleware 按 context 覆盖；覆盖失效时也能回落到基线，不会静默关掉能力。
-      modelKwargs: {
-        enable_search: true,
-        enable_thinking: true,
-      },
-      // 允许 middleware 在运行时覆盖 modelKwargs（思考 / 联网开关）。
-      // 不声明这个字段，withConfig 传进来的参数会被 ConfigurableModel 静默过滤掉。
-      configurableFields: ["modelKwargs"],
-    })
-  }
-
-  private static async buildAgent() {
-    return createAgent({
-      model: await AiService.createModel(),
-      // context 契约与 middleware 共用同一份 schema，保证 streamChat 传 context 时类型对得上
-      contextSchema: modelOptionsContextSchema,
-      // 动态开关：按 context 里的 search / thinking 覆盖本轮请求的 enable_search / enable_thinking
-      middleware: [createModelOptionsMiddleware(), createModelMaxLimitMiddleware(2)],
-      // 挂载 SQLite checkpointer：会话记忆存本地 SQLite，重启不丢
-      checkpointer: CheckpointerService.getCheckpointer(),
-      // systemPrompt: systemPrompt,
-
-    })
-  }
-
+  // agent 的组装（模型 / middleware / checkpointer）在 server/api/ai/agent.ts，
+  // 这里只做转发，业务方法里的 getAgent() 写法保持不变。
   private static getAgent() {
-    if (!AiService.agentPromise) {
-      AiService.agentPromise = AiService.buildAgent()
-    }
-    return AiService.agentPromise
+    return AgentFactory.getAgent()
   }
 
-  /**
-   * 获取 agent 实例（供路由层做 AI SDK 协议桥接使用）。
-   * agent 是惰性单例，含同一个 checkpointer。
-   */
-  static async getInstance() {
-    return AiService.getAgent()
-  }
 
   /**
    * 流式对话：接收 AI SDK 协议的 UIMessage（前端只放最后一条 user 消息），
-   * 用官方的 toBaseMessages 转成 LangChain 消息后交给 agent 逐 token 输出。
-   *
-   * 为什么转换后只取「最后一条 human」，而不是把 input.messages 全量喂给 agent：
-   * toBaseMessages 不保留 UIMessage 的 id，而 LangGraph 的 messages reducer 靠 id 去重，
-   * 没有 id 就当场生成新 UUID 并追加。全量上传会让 checkpoint 里的历史每轮再存一份，
-   * 模型下一轮就会读到重复的问答对。历史仍由 checkpointer 按 thread_id 维护。
-   *
-   * thread_id 由客户端生成并传入，服务端直接使用（不做生成/返回）。
    */
   static async streamChat(input: ChatStreamRequest, threadId: string) {
     const agent = await AiService.getAgent()
@@ -205,9 +132,6 @@ export abstract class AiService {
 
   /**
    * 删除某个会话的对话历史（清 SQLite checkpointer 里的 checkpoint）。
-   *
-   * 只清对话记忆，不碰会话清单（清单条目由 SessionStore.delete 负责）。
-   * 供删除会话接口调用，与「清清单」一起完成完整删除。
    */
   static async deleteSession(threadId: string) {
     const checkpointer = CheckpointerService.getCheckpointer()
@@ -216,9 +140,6 @@ export abstract class AiService {
 
   /**
    * 批量删除多个会话的对话历史（批量管理用）。
-   *
-   * 刻意串行 await，不用 Promise.all：checkpointer 是同一个 SQLite 文件，
-   * 并发写容易撞 SQLITE_BUSY；会话数量本身是人点出来的，串行开销可忽略。
    */
   static async deleteSessions(threadIds: string[]) {
     const checkpointer = CheckpointerService.getCheckpointer()

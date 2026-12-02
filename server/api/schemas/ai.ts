@@ -52,7 +52,7 @@ const uiMessageSchema = z.custom<UIMessage>(
 /**
  * POST /ai/chat-stream/:threadId 请求体：AI SDK 协议的 UIMessage 数组。
  *
- * 契约细节（重要，改前先读 AGENTS.md 第四节）：
+ * 契约细节（重要，改前先读 docs/ai-chat-contract.md）：
  * - 前端只放「最后一条 user 消息」进来，历史仍由 checkpointer 按 thread_id 维护。
  * - 不要改成发全量 messages：toBaseMessages 不保留 UIMessage.id，
  *   LangGraph 的 messages reducer 会把每条都当新消息追加，历史会重复累积。
