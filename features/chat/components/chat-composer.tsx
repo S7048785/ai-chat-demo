@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import type { FileUIPart } from "ai"
 
 import { ChatInput } from "./chat-input"
@@ -60,6 +60,23 @@ export function ChatComposer({
   const hint = [notice, blockedReason].filter(Boolean).join("；") || null
   const hintTone: "muted" | "error" = notice || failedCount > 0 ? "error" : "muted"
 
+  /**
+   * 提交回调要稳定：draft 每敲一个字都变，attachments 每次图片状态变化都会换新数组。
+   * 把它们放进依赖数组，等于每击键都重建一次 handleSubmit，
+   * 连带 ChatInput 的 onSubmit prop 也变，白掉一层渲染。
+   *
+   * 这里只把「最新值」同步到 ref；handleSubmit 在事件触发时读 ref，
+   * 依赖数组只剩稳定项（disabled 只在流式开始/结束时变）。
+   */
+  const draftRef = useRef(draft)
+  const attachmentsRef = useRef(attachments)
+  useEffect(() => {
+    draftRef.current = draft
+  }, [draft])
+  useEffect(() => {
+    attachmentsRef.current = attachments
+  }, [attachments])
+
   const handleSubmit = useCallback(() => {
     if (disabled) return
 
@@ -70,13 +87,16 @@ export function ChatComposer({
       warn(blocked)
       return
     }
-    if (!draft.trim() && attachments.length === 0) return
 
-    onSubmit(draft.trim(), attachments)
+    const text = draftRef.current.trim()
+    const files = attachmentsRef.current
+    if (!text && files.length === 0) return
+
+    onSubmit(text, files)
     clearDraft(draftKey)
     // 发送即清空：abort 在途上传、revoke 预览地址
     reset()
-  }, [disabled, checkReady, warn, draft, attachments, onSubmit, clearDraft, draftKey, reset])
+  }, [disabled, checkReady, warn, onSubmit, clearDraft, draftKey, reset])
 
   return (
     <ChatInput

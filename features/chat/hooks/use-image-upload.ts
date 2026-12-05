@@ -70,8 +70,19 @@ export function useImageUpload(
   { maxSize = MAX_IMAGE_SIZE, maxCount = DEFAULT_MAX_IMAGES, concurrency = 3 }: UseImageUploadOptions = {}
 ) {
   const images = useDraftStore(selectImages(draftKey))
-  /** 提示：选文件被拒、发送被阻止等（组件本地，切会话即丢） */
-  const [notice, setNotice] = useState<string | null>(null)
+  /**
+   * 提示：选文件被拒、发送被阻止等。
+   *
+   * 带上 draftKey 一起存，而不是裸字符串：draftKey 变了（同一实例换了 prop，
+   * 不一定重新挂载）时旧会话的提示不该跟着跑到新会话里。
+   * 渲染期用 `notice?.draftKey === draftKey` 判断，不需要 effect 去清。
+   */
+  const [noticeState, setNoticeState] = useState<{ draftKey: string; text: string } | null>(null)
+  const showNotice = useCallback(
+    (text: string | null) => setNoticeState(text ? { draftKey, text } : null),
+    [draftKey]
+  )
+  const notice = noticeState?.draftKey === draftKey ? noticeState.text : null
 
   /**
    * 写图片列表。走 store 的 setImages 而不是组件 state：
@@ -172,13 +183,13 @@ export function useImageUpload(
         }
       })
 
-      setNotice(problems.length > 0 ? problems.join("；") : null)
+      showNotice(problems.length > 0 ? problems.join("；") : null)
       if (accepted.length === 0) return
 
       updateImages((prev) => [...prev, ...accepted])
       startUploads(accepted)
     },
-    [maxSize, maxCount, readImages, updateImages, startUploads]
+    [maxSize, maxCount, readImages, updateImages, startUploads, showNotice]
   )
 
   const remove = useCallback(
@@ -225,8 +236,8 @@ export function useImageUpload(
     }
 
     useDraftStore.getState().clearImages(draftKey)
-    setNotice(null)
-  }, [draftKey, readImages])
+    showNotice(null)
+  }, [draftKey, readImages, showNotice])
 
   /**
    * 发送前的守卫：读 store 里的最新状态，不依赖渲染时的派生值。
@@ -270,7 +281,7 @@ export function useImageUpload(
     reset,
     checkReady,
     /** 发送被拦下时把原因显示出来 */
-    warn: useCallback((message: string) => setNotice(message), []),
-    clearNotice: useCallback(() => setNotice(null), []),
+    warn: showNotice,
+    clearNotice: useCallback(() => showNotice(null), [showNotice]),
   }
 }
