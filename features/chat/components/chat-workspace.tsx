@@ -147,8 +147,12 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
         </div>
       )}
 
-      {/* MessageList 占满剩余空间；ChatComposer 已 fixed 脱离文档流，不挤压消息区 */}
-      <MessageList messages={messages} isStreaming={isLoading} />
+      {/* 两种状态分开传：「等待首个 token」与「正在增量输出」的 UI 行为不同 */}
+      <MessageList
+        messages={messages}
+        isWaiting={status === "submitted"}
+        isStreaming={status === "streaming"}
+      />
 
       <ChatComposer disabled={isLoading} draftKey={threadId} onSubmit={handleSubmit} />
     </>

@@ -23,18 +23,22 @@ import { ThinkingIndicator } from "./thinking-indicator"
  */
 export function MessageList({
   messages,
+  isWaiting,
   isStreaming,
 }: {
   messages: UIMessage[]
+  /** 请求已发出、还没收到第一个 token：只有「思考中」占位，没有任何增量 */
+  isWaiting: boolean
+  /** 正在增量输出：最后一条 assistant 消息按「未完成文本」渲染 */
   isStreaming: boolean
 }) {
   const { scrollRef, contentRef } = useStickyScroll()
 
-  // 等待状态：正在流式，且最后一条还没吐出任何内容（用户消息刚发出去，
-  // 或者 assistant 占位消息的 parts 还是空的）
+  // 等待状态：还没吐任何内容。用 isWaiting 而不是 isStreaming——
+  // 后者意味着已经有增量在进来，此时不该再压一个「思考中」占位。
   const lastMessage = messages[messages.length - 1]
   const showThinking =
-    isStreaming &&
+    isWaiting &&
     (lastMessage?.role === "user" ||
       (lastMessage?.role === "assistant" && lastMessage.parts.length === 0))
 
@@ -61,9 +65,12 @@ export function MessageList({
           const reasoning = m.parts.filter((p): p is ReasoningUIPart => p.type === "reasoning")
 
           // 只有「正在生成的最后一条 assistant 消息」才算 animating。
-          // 不能把全局 isStreaming 传给所有消息：历史消息内容已固定，却被当成
+          // 不能把全局流式状态传给所有消息：历史消息内容已固定，却被当成
           // 「未完成的流式文本」处理（Streamdown 会补全未闭合语法），
           // 中文加粗（如 **“橘香小排”**（…））会因此渲染出多余的星号。
+          //
+          // 这里用 isStreaming 而不是「等待中」：等待期还没有增量，
+          // 就算最后一条是旧的 assistant 消息（regenerate 场景）也不能标 animating。
           const isThisStreaming = isStreaming && m.role === "assistant" && m.id === lastMessage?.id
 
           return (
