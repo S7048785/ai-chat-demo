@@ -5,7 +5,8 @@ import { useChat } from "@ai-sdk/react"
 import { DefaultChatTransport, type FileUIPart, type UIMessage } from "ai"
 import { MessageList } from "./message-list"
 import { ChatInput } from "./chat-input"
-import { client } from "@/lib/api-client"
+import { apiFetch, apiUrl } from "@/lib/api-client"
+import type { HistoryMessage } from "../types"
 import { useSessionsStore } from "../stores/sessions-store"
 import { useDraftStore } from "../stores/pending-draft-store"
 import { useModelOptionsStore } from "../stores/model-options-store"
@@ -38,7 +39,7 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
     transport: useMemo(
       () =>
         new DefaultChatTransport({
-          api: `/api/ai/chat-stream/${threadId}`,
+          api: apiUrl(`/api/ai/chat-stream/${threadId}`),
           /**
            * 只把最后一条 user 消息原样（UIMessage）发给后端，不再手工拼 text：
            * 历史由后端 checkpointer 按 thread_id 维护，发全量会让历史重复累积
@@ -75,10 +76,9 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
   useEffect(() => {
     if (isFirstMessageRef.current) return
     let cancelled = false
-    client.api.ai.sessions[":threadId"].messages
-      .$get({ param: { threadId } })
-      .then((res) => res.json())
-      .then((data) => {
+    apiFetch<{ messages: HistoryMessage[] }>(
+      `/api/ai/sessions/${encodeURIComponent(threadId)}/messages`
+    ).then((data) => {
         if (cancelled) return
         const history = (data.messages ?? []).map<UIMessage>((m, i) => ({
           id: `hist-${i}`,

@@ -1,7 +1,7 @@
 "use client"
 
 import { create } from "zustand"
-import { client } from "@/lib/api-client"
+import { apiFetch } from "@/lib/api-client"
 import type { SessionItem } from "@/features/chat/types"
 
 /**
@@ -30,14 +30,12 @@ export const useSessionsStore = create<SessionsState>((set) => ({
   initialized: false,
 
   init: async () => {
-    const res = await client.api.ai.sessions.$get()
-    const data = await res.json()
+    const data = await apiFetch<{ sessions: SessionItem[] }>("/api/ai/sessions")
     set({ sessions: data.sessions ?? [], initialized: true })
   },
 
   refreshSessions: async () => {
-    const res = await client.api.ai.sessions.$get()
-    const data = await res.json()
+    const data = await apiFetch<{ sessions: SessionItem[] }>("/api/ai/sessions")
     set({ sessions: data.sessions ?? [] })
   },
 

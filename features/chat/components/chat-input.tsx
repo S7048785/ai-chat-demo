@@ -20,6 +20,7 @@ import {
   XIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { apiUrl } from "@/lib/api-client"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,7 +30,7 @@ import {
 import { useDraftStore } from "../stores/pending-draft-store"
 import { useModelOptionsStore } from "../stores/model-options-store"
 
-/** 与后端 OSS 路由的白名单保持一致（server/api/routes/oss.ts） */
+/** 与后端 OSS 路由的白名单保持一致（backend/app/api/routes/oss.py，待实现） */
 const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/bmp"
 
 /** 与后端 MAX_SIZE 保持一致：2MB。前端提前拦，避免白传一遍再被 400 */
@@ -37,7 +38,7 @@ const MAX_SIZE = 2 * 1024 * 1024
 
 /**
  * /api/oss/upload 的响应校验：成功是 { url, key }，失败是 { error }。
- * 这个端点走 multipart，Hono RPC 推不出 form 入参类型，所以用 fetch + zod 校验响应。
+ * 这个端点走 multipart，FastAPI 侧没有 TS 类型可用，所以用 fetch + zod 校验响应。
  */
 const uploadResponseSchema = z.union([
   z.object({ url: z.string(), key: z.string() }),
@@ -120,7 +121,7 @@ export function ChatInput({
     form.append("file", file)
 
     try {
-      const res = await fetch("/api/oss/upload", { method: "POST", body: form })
+      const res = await fetch(apiUrl("/api/oss/upload"), { method: "POST", body: form })
       const parsed = uploadResponseSchema.safeParse(await res.json())
       if (!parsed.success) throw new Error("上传失败，请稍后重试")
       if ("error" in parsed.data) throw new Error(parsed.data.error)

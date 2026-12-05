@@ -12,11 +12,11 @@ export default function Page() {
         </div>
 
         <div className="rounded-lg border p-4">
-          <p className="font-medium">Hono API 已接入，试试这些接口：</p>
+          <p className="font-medium">FastAPI 后端已接入（127.0.0.1:8000），试试这些接口：</p>
           <ul className="list-disc pl-5 font-mono text-xs text-muted-foreground">
-            <li>/api/hello</li>
-            <li>/api/users/1</li>
+            <li>GET /api/health</li>
             <li>POST /api/echo</li>
+            <li>/docs（交互文档，仅 dev）</li>
           </ul>
         </div>
 
