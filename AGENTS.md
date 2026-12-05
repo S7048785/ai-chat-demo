@@ -127,7 +127,9 @@ docs/                       # 项目笔记与约定（索引见第五节）
 # 终端 1：前端（仓库根）
 pnpm dev            # http://localhost:3000
 
-# 终端 2：后端（backend/ 下）
+# 终端 2：后端（两种等价写法）
+pnpm dev:backend    # 在仓库根执行，脚本内 cd backend + uv run uvicorn
+# 或者手动进 backend/ 跑：
 uv sync
 uv run uvicorn app.main:app --reload --port 8000
 ```
