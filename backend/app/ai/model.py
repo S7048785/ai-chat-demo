@@ -32,7 +32,7 @@ def build_chat_model() -> ChatDeepSeek:
         # 基线给「都开」：middleware 每轮按 context 覆盖，这里只是覆盖失效时的兜底。
         # 不要改成 false —— 思考链会直接没数据，联网也会静默关掉。
         extra_body={
-            "enable_thinking": True,
-            "enable_search": True,
+            "enable_thinking": False,
+            "enable_search": False,
         },
     )
