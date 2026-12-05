@@ -11,6 +11,9 @@ export const IMAGE_ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg
 /** 与后端 MAX_SIZE 保持一致：2MB。前端提前拦，避免白传一遍再被 400 */
 export const MAX_IMAGE_SIZE = 2 * 1024 * 1024
 
+/** 单条消息最多带几张图：太多会拖慢上传与模型请求，也超出界面一屏能看清的量 */
+export const DEFAULT_MAX_IMAGES = 3
+
 export type PendingImageStatus = "uploading" | "ready" | "failed"
 
 export interface PendingImage {
@@ -26,9 +29,6 @@ export interface PendingImage {
   error?: string
 }
 
-/** 单条消息最多带几张图：太多会拖慢上传与模型请求，也超出界面一屏能看清的量 */
-export const DEFAULT_MAX_IMAGES = 3
-
 interface UseImageUploadOptions {
   maxSize?: number
   /** 单条消息的图片数量上限 */
@@ -38,14 +38,24 @@ interface UseImageUploadOptions {
 }
 
 /**
+ * 判断当前这批图片能不能发送：只要有图还在上传、或有任何一张失败，就不能发。
+ *
+ * 为什么失败也拦：失败的那张没有公网 url，不会被放进 attachments。
+ * 如果放行，用户以为「图发出去了」，实际只发了文字——这种静默丢内容比报错更糟。
+ */
+function blockReasonOf(images: PendingImage[]): string | null {
+  if (images.some((img) => img.status === "uploading")) return "图片还在上传，请稍候"
+  if (images.some((img) => img.status === "failed")) return "有图片上传失败，请重试或移除后再发送"
+  return null
+}
+
+/**
  * 待发送图片的上传编排：选文件 → 本地预览 → 上传 OSS → 产出可发送的 part。
  *
- * 为什么抽出来：这些是纯数据逻辑（并发、失败、abort、object URL 生命周期），
- * 和输入框的布局/键盘/草稿混在一个组件里既难读也难测。
- *
  * 行为约定：
- * - 选完立刻用 object URL 回显，上传在后台跑；
+ * - 选完立刻用 object URL 回显，上传在后台跑（并发上限 concurrency）；
  * - 失败的图片**保留**并标 `failed`（可点重试 / 移除），不静默删掉；
+ * - **全部上传成功前不允许发送**（`blockedReason` 非空、`checkReady()` 返回原因）；
  * - 卸载时 abort 在途请求并 revoke 所有预览地址；
  * - 只有 `ready` 的图片会变成可发送的 `FileUIPart`。
  */
@@ -55,8 +65,8 @@ export function useImageUpload({
   concurrency = 3,
 }: UseImageUploadOptions = {}) {
   const [images, setImages] = useState<PendingImage[]>([])
-  /** 选文件阶段就被拒绝的原因（格式不对 / 超过大小），与上传失败分开 */
-  const [rejected, setRejected] = useState<string | null>(null)
+  /** 需要用户注意的提示：选文件被拒、发送被阻止等，与单张图的上传失败分开 */
+  const [notice, setNotice] = useState<string | null>(null)
 
   // File 不适合放 state（不可序列化、也没人渲染它），按 id 单独存
   const files = useRef(new Map<string, File>())
@@ -65,7 +75,7 @@ export function useImageUpload({
   const previews = useRef(new Map<string, string>())
   // 卸载后不要再 setState。用对象包一层，cleanup 里拿局部引用，不直接碰 ref.current
   const alive = useRef({ alive: true })
-  // 卸载清理与重试都要读最新的列表，state 闭包里拿不到
+  // 发送前的校验要读「最新」状态：闭包里的 images 可能落后于 ref
   const latest = useRef<PendingImage[]>([])
 
   useEffect(() => {
@@ -174,10 +184,10 @@ export function useImageUpload({
         }
       })
 
-      setRejected(problems.length > 0 ? problems.join("；") : null)
+      setNotice(problems.length > 0 ? problems.join("；") : null)
       if (accepted.length === 0) return
 
-      // 立刻同步 ref，供同 tick 的下一次调用计算额度
+      // 立刻同步 ref，供同 tick 的下一次调用计算额度、以及发送前的校验
       latest.current = [...latest.current, ...accepted]
       setImages((prev) => [...prev, ...accepted])
       startUploads(accepted)
@@ -194,6 +204,7 @@ export function useImageUpload({
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     previews.current.delete(id)
 
+    latest.current = latest.current.filter((img) => img.id !== id)
     setImages((prev) => prev.filter((img) => img.id !== id))
   }, [])
 
@@ -204,6 +215,7 @@ export function useImageUpload({
       if (!item || !files.current.has(id)) return
 
       const pending: PendingImage = { ...item, status: "uploading", error: undefined }
+      latest.current = latest.current.map((it) => (it.id === id ? pending : it))
       setImages((prev) => prev.map((it) => (it.id === id ? pending : it)))
       startUploads([pending])
     },
@@ -218,9 +230,19 @@ export function useImageUpload({
     for (const url of previews.current.values()) URL.revokeObjectURL(url)
     previews.current.clear()
 
+    latest.current = []
     setImages([])
-    setRejected(null)
+    setNotice(null)
   }, [])
+
+  /**
+   * 发送前的守卫：读 ref 里的最新状态，不依赖渲染时的派生值。
+   * 返回阻止原因，null 表示可以发。连续点击 / 状态刚切换的竞态都能拦住。
+   */
+  const checkReady = useCallback((): string | null => blockReasonOf(latest.current), [])
+
+  /** 渲染用的阻止原因（与 checkReady 同源，只是数据来自 state） */
+  const blockedReason = useMemo(() => blockReasonOf(images), [images])
 
   /** 可发送的附件：只有上传成功（ready）的才算 */
   const attachments = useMemo<FileUIPart[]>(
@@ -242,7 +264,8 @@ export function useImageUpload({
 
   return {
     images,
-    rejected,
+    notice,
+    blockedReason,
     attachments,
     maxCount,
     atLimit: images.length >= maxCount,
@@ -252,6 +275,9 @@ export function useImageUpload({
     remove,
     retry,
     reset,
-    clearRejected: useCallback(() => setRejected(null), []),
+    checkReady,
+    /** 发送被拦下时把原因显示出来 */
+    warn: useCallback((message: string) => setNotice(message), []),
+    clearNotice: useCallback(() => setNotice(null), []),
   }
 }

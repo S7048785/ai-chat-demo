@@ -64,20 +64,27 @@ export function ChatInput({
 
   const {
     images,
-    rejected,
+    notice,
+    blockedReason,
     attachments,
     maxCount,
     atLimit,
-    uploading,
     failedCount,
     addFiles,
     remove,
     retry,
     reset,
+    checkReady,
+    warn,
   } = useImageUpload()
 
-  // 有图必须全部上传完成才能发；失败的图不阻塞发送，但不会被带上
-  const canSend = (draft.trim().length > 0 || attachments.length > 0) && !disabled && !uploading
+  // 图片必须全部上传成功才能发：还在上传、或有任何一张失败，blockedReason 都非空
+  const canSend = (draft.trim().length > 0 || attachments.length > 0) && !disabled && !blockedReason
+
+  // 提示区：「选文件被拒」和「当前不能发送的原因」合并展示，后者在上传中只有一句轻提示
+  const hint = [notice, blockedReason].filter(Boolean).join("；")
+  const hintTone =
+    notice || failedCount > 0 ? "text-destructive" : "text-muted-foreground"
 
   const handleFiles = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? [])
@@ -89,7 +96,16 @@ export function ChatInput({
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (!canSend) return
+    if (disabled) return
+
+    // 二次校验：按钮的 disabled 只是渲染态，这里读最新的上传状态，
+    // 拦住「最后一张刚失败」或「状态切换瞬间被程序化提交」的情况
+    const blocked = checkReady()
+    if (blocked) {
+      warn(blocked)
+      return
+    }
+    if (!draft.trim() && attachments.length === 0) return
 
     onSubmit(draft.trim(), attachments)
     clearDraft(draftKey)
@@ -174,11 +190,9 @@ export function ChatInput({
           </div>
         )}
 
-        {/* 选文件阶段被拒的原因 + 上传失败提示，分开展示避免互相覆盖 */}
-        {(rejected || failedCount > 0) && (
-          <p className="w-full px-2.5 pt-1 text-xs text-destructive">
-            {rejected ?? `${failedCount} 张图片上传失败，点击图片可重试`}
-          </p>
+        {/* 选文件被拒 / 上传失败 / 当前不能发送的原因，合并成一行 */}
+        {hint && (
+          <p className={cn("w-full px-2.5 pt-1 text-xs", hintTone)}>{hint}</p>
         )}
 
         <InputGroupTextarea
