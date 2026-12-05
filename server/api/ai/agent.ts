@@ -45,7 +45,7 @@ export abstract class AgentFactory {
       contextSchema: modelOptionsContextSchema,
       // 动态开关：按 context 里的 search / thinking 覆盖本轮请求的 enable_search / enable_thinking
       // 调用次数上限：按 thread 累计，超出后在 beforeModel 拦下并 jumpTo end
-      middleware: [createModelOptionsMiddleware(), createModelMaxLimitMiddleware(2)],
+      middleware: [createModelOptionsMiddleware()],
       // 挂载 SQLite checkpointer：会话记忆存本地 SQLite，重启不丢。
       // 同时也是 createModelMaxLimitMiddleware 计数能跨请求累计的前提。
       checkpointer: CheckpointerService.getCheckpointer(),
