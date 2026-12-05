@@ -39,3 +39,25 @@ export interface ChatMessage {
   role: "user" | "assistant"
   parts: ChatPart[]
 }
+
+/** 待发送图片的上传状态 */
+export type PendingImageStatus = "uploading" | "ready" | "failed"
+
+/**
+ * 待发送图片。
+ *
+ * 定义在 types 而不是上传 hook 里：输入框（展示壳）要渲染缩略图与状态，
+ * 不应为了拿类型去依赖带逻辑的 hook。
+ */
+export interface PendingImage {
+  id: string
+  /** 本地预览地址（object URL）：选完立刻显示，不等上传结果 */
+  previewUrl: string
+  mediaType: string
+  filename: string
+  status: PendingImageStatus
+  /** 上传成功后的公网地址；未成功时为 null */
+  url: string | null
+  /** 失败原因（后端 detail 或网络错误） */
+  error?: string
+}

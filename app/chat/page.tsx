@@ -3,7 +3,7 @@
 import { useCallback } from "react"
 import { useRouter } from "next/navigation"
 import type { FileUIPart } from "ai"
-import { ChatInput } from "@/features/chat/components/chat-input"
+import { ChatComposer } from "@/features/chat/components/chat-composer"
 import { useDraftStore } from "@/features/chat/stores/pending-draft-store"
 
 /**
@@ -43,7 +43,7 @@ export default function ChatEntryPage() {
         thread_id: (未创建，发送首条消息后生成)
       </div>
       <div className="flex-1" />
-      <ChatInput disabled={false} draftKey="__new__" onSubmit={handleSubmit} />
+      <ChatComposer disabled={false} draftKey="__new__" onSubmit={handleSubmit} />
     </div>
   )
 }

@@ -42,6 +42,9 @@
    将来换协议（切回 AI SDK）只改这一个函数 + 前端解析器。
 6. **只发最后一条用户消息**：请求体是 `{text, images[], thinking, search}`，不要改成发全量历史——
    LangGraph 的 messages reducer 会把每条都当新消息追加，历史会重复累积。
+7. **展示组件不读 store、不发请求**：`chat-input.tsx` 是纯受控壳（状态走 props、动作走回调）；
+   组装 store、上传 hook、提交守卫的容器是 `chat-composer.tsx`。往输入区加新状态时，
+   先判断它属于容器还是壳——**不要往壳里塞 store 读取或 API 调用**。
 
 ## 三、模型与联网搜索硬规则
 

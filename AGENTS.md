@@ -64,10 +64,14 @@ backend/                    # Python 后端（独立进程）
     ai/                     # agent.py（组装）/ model.py（ChatDeepSeek）/ checkpointer.py / middleware/ / prompts.py
   tests/                    # pytest
 components/ui/              # shadcn/ui 组件（`pnpm exec shadcn add` 生成；drawer 来自 basecn）
-features/chat/              # 聊天域
-  components/               #   UI：chat-workspace / chat-input / message-list / sidebar / 批量抽屉
+features/chat/              # 聊天域，按职责分目录：
+  components/               #   message-list / sidebar / 批量抽屉
+    chat-input.tsx          #     **纯展示壳**：全受控，不读 store、不发请求
+    chat-composer.tsx       #     容器：组装 draft/开关 store + 上传 hook + 提交守卫
+  hooks/                    #   use-image-upload：上传编排（并发 3 / 失败重试 / abort / 最多 3 张）
   stores/                   #   zustand：sessions-store / pending-draft-store / model-options-store
-  types.ts                  #   手写响应类型，与 backend/app/api/schemas/chat.py 对齐
+  constants.ts              #   图片白名单、2MB、最多 3 张（容器与壳共用，避免壳依赖 hook）
+  types.ts                  #   渲染模型（ChatMessage / PendingImage） + API 响应类型 re-export
 lib/api/                    # 后端端点封装：client（基址/错误）/ sse（帧解析）/ chat / oss
   index.ts                  #   统一出口 `api.chat.*` / `api.oss.*`
 lib/                        # 全局工具：utils（再导出 cn）

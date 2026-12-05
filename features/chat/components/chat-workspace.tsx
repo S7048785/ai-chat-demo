@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { FileUIPart } from "ai"
 import { MessageList } from "./message-list"
-import { ChatInput } from "./chat-input"
+import { ChatComposer } from "./chat-composer"
 import { api } from "@/lib/api"
 import type { HistoryMessage } from "@/lib/api"
 import type { ChatMessage, ChatPart } from "../types"
@@ -266,7 +266,7 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
       {/* MessageList 占满剩余空间；ChatInput 已 fixed 脱离文档流，不挤压消息区 */}
       <MessageList messages={messages} isStreaming={isLoading} />
 
-      <ChatInput disabled={isLoading} draftKey={threadId} onSubmit={handleSubmit} />
+      <ChatComposer disabled={isLoading} draftKey={threadId} onSubmit={handleSubmit} />
     </>
   )
 }
