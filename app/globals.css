@@ -150,9 +150,52 @@
   html {
     @apply font-sans;
     }
+
+  /*
+   * 全局滚动条：细、圆角、无箭头，颜色从主题变量推出来（浅色/深色自动跟随）。
+   *
+   * 分两套写法，因为标准属性和 -webkit- 伪元素各管一部分浏览器：
+   * - scrollbar-width / scrollbar-color：Firefox 与新版 Chromium 的标准属性；
+   * - ::-webkit-scrollbar：Safari 与旧版 Chromium 仍需伪元素，
+   *   Chromium 两者都支持时以标准属性为准，视觉参数刻意调成一致。
+   *
+   * 滑块用「透明边框 + content-box 裁切」做视觉留白：10px 的槽里实际只画 6px，
+   * 圆角 pill，hover / 拖拽时加深，和 shadcn 的 ScrollArea 观感对齐。
+   * 没有写成 !important、也放在 base 层：单个容器想覆盖（例如隐藏）可以直接加 utility 类。
+   */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: color-mix(in oklch, var(--foreground) 22%, transparent);
+    background-clip: content-box;
+    border: 2px solid transparent;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in oklch, var(--foreground) 34%, transparent);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: color-mix(in oklch, var(--foreground) 46%, transparent);
+  }
 }
 
+/* 输入框自带的滚动条隐藏：多行草稿里出现滚动条会破坏输入区的圆角与留白 */
 textarea::-webkit-scrollbar {
     display: none;
     /* 或者设置 width: 0; height: 0; */
-}
+    }
