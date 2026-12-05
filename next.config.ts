@@ -7,10 +7,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: false,
   // 启用 React Compiler：自动 memo 组件，减少手动 useMemo/useCallback
   reactCompiler: true,
-  // 把 langchain 相关包标记为 server external，
-  // 避免 Turbopack 打包时对 initChatModel 内部的动态 import(config.package)
-  // 报 "Cannot find module as expression is too dynamic"。
-  serverExternalPackages: ["langchain", "@langchain/deepseek", "@langchain/core"],
+  // 后端已迁到 Python/FastAPI（backend/，独立进程跑在 8000），Next 进程内不再跑 LangChain，
+  // 原先为绕开 Turbopack 动态 import 而设的 serverExternalPackages 一并移除。
+  // 前端直连后端：浏览器请求 http://127.0.0.1:8000，CORS 在 FastAPI 侧放行。
 }
 
 export default nextConfig
