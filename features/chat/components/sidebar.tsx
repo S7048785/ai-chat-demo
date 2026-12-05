@@ -2,7 +2,13 @@
 
 import { useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { ListChecksIcon, MoreHorizontalIcon, Trash2Icon } from "lucide-react"
+import {
+  ListChecksIcon,
+  MessagesSquareIcon,
+  MoreHorizontalIcon,
+  PlusIcon,
+  Trash2Icon,
+} from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -20,6 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useSessionsStore } from "../stores/sessions-store"
 import { client } from "@/lib/api-client"
+import { cn } from "@/lib/utils"
 import { SessionBulkManageDrawer } from "./session-bulk-manage-drawer"
 import type { SessionItem } from "../types"
 
@@ -32,6 +39,12 @@ import type { SessionItem } from "../types"
  *
  * 每条会话右侧是「更多」菜单：删除此对话（走确认框 → 后端单删 + 乐观移除，
  * 删的是当前会话则跳回 /chat）与批量管理（打开左侧抽屉，并预勾选本条）。
+ *
+ * 视觉层级（「选中哪条」一眼可辨）：
+ * - 行是圆角卡片，选中态 = bg-background + border + 左侧 2px 指示条；
+ *   未选中行 hover 用 bg-muted/60，与选中态不是同一个 token，避免「悬停在选中行上没反馈」。
+ * - 更多按钮：选中行常显，其余行 hover / 键盘 focus-within 才显；
+ *   触屏（@media(hover:none)）没有 hover，那边保持常显，否则永远点不到。
  */
 export function Sidebar() {
   const router = useRouter()
@@ -40,6 +53,9 @@ export function Sidebar() {
 
   const sessions = useSessionsStore((s) => s.sessions)
   const removeSession = useSessionsStore((s) => s.removeSession)
+  // 首次拉取是否完成：SSR / 首帧时 sessions 恒为空，此时不能当成「真的没有会话」，
+  // 否则会先闪一下空态再换成列表。未完成前这块留白。
+  const initialized = useSessionsStore((s) => s.initialized)
 
   // open：确认框是否打开；target：要删除的会话（打开时设置，关闭动画期间保留，避免文本闪动）
   const [open, setOpen] = useState(false)
@@ -84,70 +100,97 @@ export function Sidebar() {
 
   return (
     <aside className="flex w-64 flex-col border-r border-border bg-muted/40">
-      <div className="flex items-center justify-between border-b border-border p-3">
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
         <span className="text-sm font-medium">历史会话</span>
-        <Button
-          onClick={handleNew}
-          className=""
-        >
+        <Button size="sm" onClick={handleNew}>
+          <PlusIcon />
           新建
         </Button>
       </div>
-      <div className="flex-1 overflow-y-auto">
-        {sessions.length === 0 ? (
-          <div className="p-4 text-xs text-muted-foreground">暂无会话</div>
+      <div className="flex-1 overflow-y-auto px-2 pb-2">
+        {!initialized ? null : sessions.length === 0 ? (
+          <div className="flex flex-col items-center gap-1 px-4 py-12 text-center">
+            <MessagesSquareIcon className="size-6 text-muted-foreground/50" />
+            <p className="mt-1 text-xs text-muted-foreground">暂无会话</p>
+            <p className="text-xs text-muted-foreground/70">
+              发送第一条消息后会出现在这里
+            </p>
+          </div>
         ) : (
-          sessions.map((s) => (
-            <div
-              key={s.thread_id}
-              className={`group relative flex items-center ${
-                s.thread_id === activeThreadId ? "bg-muted" : ""
-              }`}
-            >
-              <button
-                onClick={() => handleSelect(s.thread_id)}
-                className={`min-w-0 flex-1 truncate px-3 py-2 text-left text-sm hover:bg-muted ${
-                  s.thread_id === activeThreadId ? "font-medium" : ""
-                }`}
-              >
-                {s.title}
-              </button>
-              {/* 更多操作：删除此对话 / 批量管理。始终可见但低对比度，避免只在 hover 时才被发现 */}
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="更多操作"
-                      className="mr-1 shrink-0 text-muted-foreground"
-                    />
-                  }
+          <nav aria-label="历史会话">
+            {sessions.map((s) => {
+              const isActive = s.thread_id === activeThreadId
+              return (
+                <div
+                  key={s.thread_id}
+                  className={cn(
+                    // 行 = 圆角卡片：未选中透明边框占位，切换选中时不会因边框出现而跳动
+                    "group/row relative mt-0.5 flex items-center rounded-md border border-transparent transition-colors",
+                    isActive
+                      ? "border-border bg-background"
+                      : "hover:bg-muted/60"
+                  )}
                 >
-                  <MoreHorizontalIcon />
-                </DropdownMenuTrigger>
-                {/* 菜单贴着按钮右侧展开（side=right）：侧栏只有 16rem 宽，
-                    菜单若贴在下方会盖住会话标题，往右飘到聊天区更清爽。
-                    菜单经 Portal 渲染到 body，不会被侧栏的 overflow 裁掉。 */}
-                <DropdownMenuContent side="right" align="start" sideOffset={4}>
-                  <DropdownMenuItem onClick={() => handleBulkManage(s.thread_id)}>
-                    <ListChecksIcon />
-                    批量管理
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={() => {
-                      setTarget(s)
-                      setOpen(true)
-                    }}
+                  {/* 选中指示条：贴行左缘、上下各留 8px，避开圆角 */}
+                  {isActive && (
+                    <span
+                      aria-hidden
+                      className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary"
+                    />
+                  )}
+                  <button
+                    onClick={() => handleSelect(s.thread_id)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={cn(
+                      "min-w-0 flex-1 truncate py-2 pl-3 pr-1 text-left text-sm",
+                      isActive && "font-medium"
+                    )}
                   >
-                    <Trash2Icon />
-                    删除此对话
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ))
+                    {s.title}
+                  </button>
+                  {/* 更多操作：删除此对话 / 批量管理。选中行常显，其余行 hover 或键盘聚焦时出现 */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="更多操作"
+                          className={cn(
+                            "mr-1 shrink-0 text-muted-foreground transition-opacity",
+                            isActive
+                              ? "opacity-100"
+                              : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:opacity-100"
+                          )}
+                        />
+                      }
+                    >
+                      <MoreHorizontalIcon />
+                    </DropdownMenuTrigger>
+                    {/* 菜单贴着按钮右侧展开（side=right）：侧栏只有 16rem 宽，
+                        菜单若贴在下方会盖住会话标题，往右飘到聊天区更清爽。
+                        菜单经 Portal 渲染到 body，不会被侧栏的 overflow 裁掉。 */}
+                    <DropdownMenuContent side="right" align="start" sideOffset={4}>
+                      <DropdownMenuItem onClick={() => handleBulkManage(s.thread_id)}>
+                        <ListChecksIcon />
+                        批量管理
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => {
+                          setTarget(s)
+                          setOpen(true)
+                        }}
+                      >
+                        <Trash2Icon />
+                        删除此对话
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              )
+            })}
+          </nav>
         )}
       </div>
 
