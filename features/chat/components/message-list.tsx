@@ -21,6 +21,22 @@ import { ThinkingIndicator } from "./thinking-indicator"
  * - 用户消息：右侧 muted 气泡；assistant 消息：左侧流式 markdown。
  * - 上滑翻历史时停止跟随，滑回底部恢复跟随（见 docs/deepseek-scroll.md）。
  */
+/**
+ * 这条消息是否已经有「看得见」的内容。
+ *
+ * 必须白名单：只有 text / reasoning 有非空文本、file 有附件才算内容。
+ * 反例是 `step-start`——后端 `start-step` 帧会让 useChat 往 parts 里塞一个
+ * `{type:"step-start"}`，它不产生任何像素。早先这里用「非 text 一律算内容」的兜底，
+ * 结果 assistant 消息一出现就被判定「已有内容」，占位消失、正文还没来，中间空几秒。
+ */
+const hasVisibleContent = (message: UIMessage): boolean =>
+  message.parts.some((part) => {
+    if (part.type === "text" || part.type === "reasoning") return part.text.length > 0
+    if (part.type === "file") return true
+    // step-start / source / tool 等：要么是结构标记，要么当前未使用，都不算可见内容
+    return false
+  })
+
 export function MessageList({
   messages,
   isWaiting,
@@ -34,13 +50,19 @@ export function MessageList({
 }) {
   const { scrollRef, contentRef } = useStickyScroll()
 
-  // 等待状态：还没吐任何内容。用 isWaiting 而不是 isStreaming——
-  // 后者意味着已经有增量在进来，此时不该再压一个「思考中」占位。
+  /**
+   * 占位条件不能绑在某个 status 上，必须看「有没有可见内容」。
+   *
+   * 空白的成因：`streaming` 状态下，后端已经发来 `start` / `start-step` / `text-start`，
+   * `useChat` 也建好了 assistant 消息（parts 为空或只有一个空 text part），
+   * 但第一个 token 还没到。此时 `isWaiting` 已经是 false，若占位只看它会直接消失，
+   * 页面上既没有占位也没有内容 —— 视觉上就是几秒空白。
+   */
   const lastMessage = messages[messages.length - 1]
+  const isGenerating = isWaiting || isStreaming
   const showThinking =
-    isWaiting &&
-    (lastMessage?.role === "user" ||
-      (lastMessage?.role === "assistant" && lastMessage.parts.length === 0))
+    isGenerating &&
+    (lastMessage === undefined || lastMessage.role === "user" || !hasVisibleContent(lastMessage))
 
   return (
     <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
