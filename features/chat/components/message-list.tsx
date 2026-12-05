@@ -1,7 +1,8 @@
 "use client"
 
-import type { FileUIPart, UIMessage } from "ai"
+import type { FileUIPart } from "ai"
 import { useStickyScroll } from "@/hooks/use-sticky-scroll"
+import type { ChatMessage, ReasoningPart } from "../types"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Trace } from "@/components/ui/trace"
@@ -25,14 +26,18 @@ export function MessageList({
   messages,
   isStreaming,
 }: {
-  messages: UIMessage[]
+  messages: ChatMessage[]
   isStreaming: boolean
 }) {
   const { scrollRef, contentRef } = useStickyScroll()
 
-  // 等待状态：正在流式，且最后一条是用户消息（assistant 还没开始回复）
+  // 等待状态：正在流式，且最后一条还没吐出任何内容（用户消息刚发出去，
+  // 或者 assistant 占位消息的 parts 还是空的）
   const lastMessage = messages[messages.length - 1]
-  const showThinking = isStreaming && lastMessage?.role === "user"
+  const showThinking =
+    isStreaming &&
+    (lastMessage?.role === "user" ||
+      (lastMessage?.role === "assistant" && lastMessage.parts.length === 0))
 
   return (
     <div ref={scrollRef} className="flex-1 overflow-y-auto overscroll-contain">
@@ -54,7 +59,7 @@ export function MessageList({
 
           // 思考链 part：模型开了 enable_thinking 时才会出现。
           // 一次回复可能有多段 reasoning，每段在同一个 Trace 里占一行。
-          const reasoning = m.parts.filter((p) => p.type === "reasoning")
+          const reasoning = m.parts.filter((p): p is ReasoningPart => p.type === "reasoning")
 
           // 只有「正在生成的最后一条 assistant 消息」才算 animating。
           // 不能把全局 isStreaming 传给所有消息：历史消息内容已固定，却被当成
@@ -66,7 +71,7 @@ export function MessageList({
             <Message
               key={m.id}
               // 便于在 Elements 面板区分消息来源：
-              // hist-* = 从服务端历史回填；其他 = 本地乐观消息（AI SDK 生成）
+              // hist-* = 从服务端历史回填；其他 = 本地乐观消息（发送时生成）
               data-message-id={m.id}
               align={m.role === "user" ? "end" : "start"}
             >
@@ -98,7 +103,7 @@ export function MessageList({
                       <Trace>
                         {reasoning.map((part, i) => (
                           <ReasoningLine
-                            key={part.id ?? i}
+                            key={i}
                             text={part.text}
                             // state 缺省时按「还在流」处理：只在最后一条 assistant 消息上成立
                             running={isThisStreaming && part.state !== "done"}

@@ -9,7 +9,7 @@ import { useDraftStore } from "@/features/chat/stores/pending-draft-store"
 /**
  * /chat 入口页：还没有会话 id 时进入的「新建会话」引导页。
  *
- * 这里不承载 useChat（useChat 需要稳定的 threadId，只在 [threadId] 页使用），
+ * 这里不承载流式会话（流式状态需要稳定的 threadId，只在 [threadId] 页使用），
  * 只渲染一个输入框。入口页本身也是一个草稿槽（draftKey="__new__"），
  * 用户输入的内容会存进 drafts["__new__"]。
  *

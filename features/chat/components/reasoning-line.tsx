@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/trace"
 
 /**
- * 一条思考链（UIMessage 的 reasoning part）。
+ * 一条思考链（消息的 reasoning part）。
  *
  * 交互照 shadcn ai-elements 的契约：
  * - 流式中默认展开，流式结束默认收起；

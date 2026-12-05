@@ -9,7 +9,7 @@ import { ChatWorkspace } from "@/features/chat/components/chat-workspace"
  * 切换会话 = 改 URL（router.push / replace），刷新页面会话不丢。
  * threadId 由 Next.js params 提供（React 19 用 use() 解包）。
  *
- * 这里才承载 ChatWorkspace（含 useChat）——threadId 一定存在，
+ * 这里才承载 ChatWorkspace（含手写流式会话）——threadId 一定存在，
  * 避免了入口页 threadId=null 时发请求的空串 404 竞态。
  *
  * 首条消息的衔接由 ChatWorkspace 内部处理：它挂了 key={threadId}，

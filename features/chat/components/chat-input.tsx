@@ -63,7 +63,7 @@ type PendingImage = {
  * - 草稿按 draftKey 存到 zustand store（每会话独立），切换会话后回来能恢复；
  *   发送时清空该会话草稿。
  * - 图片：选完立即用 object URL 本地回显，同时上传 OSS；全部上传成功才允许发送，
- *   发送时只把 OSS 公网 url 交给 AI SDK（不传 base64，避免请求体膨胀）。
+ *   发送时只把 OSS 公网 url 交给上层（不传 base64，避免请求体膨胀）。
  *   待发送图片不跨会话持久化——object URL 生命周期绑在当前挂载上，切会话即失效。
  */
 export function ChatInput({
