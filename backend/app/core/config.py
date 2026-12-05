@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     # 逗号分隔，不要用 "*"——将来会带凭证，通配符会被浏览器拒绝。
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
+    # —— 模型（固定 deepseek + 百炼兼容端点，见 docs/ai-model-rules.md，不许擅自改）——
+    dashscope_base_url: str = "https://maas.qianwenaiapi.com/compatible-mode/v1"
+    chat_model: str = "deepseek-v4.1-flash-1017"
+
     # —— 业务预留（业务代码暂未开发，先占位，读取 .env 里的同名变量）——
     dashscope_api_key: str | None = None
     oss_access_key_id: str | None = None

@@ -2,12 +2,14 @@
 
 分层硬规则见仓库根 ROLE.md：
 - 端点实现放 app/api/routes/ 下的模块，每个模块一个 APIRouter
-- 前缀统一在 main.py 用 settings.api_prefix 挂载，路由模块内部不要再写 /api
+- `/api` 前缀统一在 main.py 挂载；业务模块内部只写自己的分组前缀（/ai、/oss）
 """
 
 from fastapi import APIRouter
 
-from app.api.routes import meta
+from app.api.routes import chat, meta, oss
 
 api_router = APIRouter()
 api_router.include_router(meta.router)
+api_router.include_router(chat.router)
+api_router.include_router(oss.router)
