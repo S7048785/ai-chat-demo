@@ -1,7 +1,7 @@
-"""会话清单与 SSE 流式协议测试。
+"""会话清单与 AI SDK UI Message Stream 协议的测试。
 
-不调真模型：把 AgentFactory.get 换成假 agent，验证「事件编码 → HTTP 响应」这一段。
-真实模型链路由人工冒烟（脚本打一次真请求），不放自动化测试里烧 token。
+不调真模型：把 AgentFactory.get 换成假 agent，验证「语义事件 → 协议帧」这一段。
+真实模型链路由人工冒烟（打一次真请求），不放自动化测试里烧 token。
 
 DB 路径重定向到 tmp_path，避免污染仓库根 data/。
 """
@@ -18,6 +18,8 @@ from app.ai import checkpointer
 from app.ai.agent import AgentFactory
 from app.core import db
 from app.main import app
+
+STREAM_HEADER = "x-vercel-ai-ui-message-stream"
 
 
 class FakeAgent:
@@ -49,12 +51,25 @@ def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         yield test_client
 
 
-def _parse_sse(body: str) -> list[dict]:
+def user_messages(text: str = "你好", images: list[str] | None = None) -> dict:
+    """构造 useChat 风格的最小请求体：只带最后一条 user 消息。"""
+    parts: list[dict] = []
+    if text:
+        parts.append({"type": "text", "text": text})
+    for url in images or []:
+        parts.append({"type": "file", "mediaType": "image/png", "filename": "a.png", "url": url})
+    return {"messages": [{"id": "u1", "role": "user", "parts": parts}]}
+
+
+def parse_frames(body: str) -> list[dict]:
     frames = []
     for block in body.split("\n\n"):
         line = block.strip()
-        if line.startswith("data: "):
-            frames.append(json.loads(line[len("data: ") :]))
+        if not line.startswith("data:"):
+            continue
+        payload = line[len("data:") :].strip()
+        if payload and payload != "[DONE]":
+            frames.append(json.loads(payload))
     return frames
 
 
@@ -64,35 +79,58 @@ def test_sessions_start_empty(client: TestClient) -> None:
     assert res.json() == {"sessions": []}
 
 
-def test_chat_stream_emits_reasoning_then_text_then_done(client: TestClient) -> None:
-    res = client.post("/api/ai/chat-stream/thread-1", json={"text": "你好"})
+def test_stream_uses_ai_sdk_protocol(client: TestClient) -> None:
+    res = client.post("/api/ai/chat-stream/thread-1", json=user_messages())
+
     assert res.status_code == 200
     assert res.headers["content-type"].startswith("text/event-stream")
+    # useChat 只认带这个头的响应
+    assert res.headers[STREAM_HEADER] == "v1"
 
-    events = _parse_sse(res.text)
-    assert [e["type"] for e in events] == ["reasoning-delta", "text-delta", "done"]
-    assert events[0]["delta"] == "先想一下"
-    assert events[1]["delta"] == "你好"
-    assert events[2]["usage"]["total_tokens"] == 5
+    frames = parse_frames(res.text)
+    assert [f["type"] for f in frames] == [
+        "start",
+        "start-step",
+        "reasoning-start",
+        "reasoning-delta",
+        "reasoning-end",
+        "text-start",
+        "text-delta",
+        "text-end",
+        "finish-step",
+        "finish",
+    ]
+    assert frames[3]["delta"] == "先想一下"
+    assert frames[6]["delta"] == "你好"
+    # 文本与推理的 id 各自成对
+    assert frames[2]["id"] == frames[3]["id"] == frames[4]["id"]
+    assert frames[5]["id"] == frames[6]["id"] == frames[7]["id"]
+    assert frames[-1]["finishReason"] == "stop"
+    assert res.text.rstrip().endswith("data: [DONE]")
 
 
-def test_chat_stream_writes_session_title(client: TestClient) -> None:
-    """首句作为标题，且纯图片消息兜底成「[图片]」。"""
-    client.post("/api/ai/chat-stream/thread-title", json={"text": "  帮我 做 个 菜  "})
+def test_stream_writes_session_title(client: TestClient) -> None:
+    """首句作为标题。"""
+    client.post("/api/ai/chat-stream/thread-title", json=user_messages("  帮我 做 个 菜  "))
 
     sessions = client.get("/api/ai/sessions").json()["sessions"]
     item = next(s for s in sessions if s["thread_id"] == "thread-title")
     assert item["title"] == "帮我 做 个 菜"
 
 
-def test_chat_stream_rejects_empty_payload(client: TestClient) -> None:
-    res = client.post("/api/ai/chat-stream/thread-empty", json={"text": "   "})
-    assert res.status_code == 422
+def test_stream_rejects_empty_content(client: TestClient) -> None:
+    res = client.post("/api/ai/chat-stream/thread-empty", json=user_messages("   "))
+    assert res.status_code == 400
     assert isinstance(res.json()["detail"], str)
 
 
+def test_stream_requires_messages(client: TestClient) -> None:
+    res = client.post("/api/ai/chat-stream/thread-none", json={"messages": []})
+    assert res.status_code == 422
+
+
 def test_delete_session_removes_it_from_list(client: TestClient) -> None:
-    client.post("/api/ai/chat-stream/thread-del", json={"text": "hi"})
+    client.post("/api/ai/chat-stream/thread-del", json=user_messages("hi"))
     assert client.delete("/api/ai/sessions/thread-del").json() == {"ok": True}
     assert client.get("/api/ai/sessions").json() == {"sessions": []}
 

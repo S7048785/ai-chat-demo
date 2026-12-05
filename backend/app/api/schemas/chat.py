@@ -12,7 +12,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SessionItem(BaseModel):
@@ -55,25 +55,37 @@ class BatchDeleteResponse(BaseModel):
     deleted: int
 
 
-class ChatStreamRequest(BaseModel):
-    """POST /api/ai/chat-stream/{thread_id} 的请求体（JSON，响应是 SSE）。
+class UIMessagePart(BaseModel):
+    """AI SDK 的消息 part：类型太多（text / file / reasoning / tool…），
+    只强制校验 `type`，其余字段用 model_extra 取，避免跟着协议演进频繁改模型。"""
 
-    与旧的 AI SDK UIMessage 格式相比刻意简化：不用 AI SDK 了，
-    前端直接发文本 + 图片 url，后端自己拼 HumanMessage。
+    model_config = ConfigDict(extra="allow")
+
+    type: str
+
+
+class UIMessage(BaseModel):
+    """AI SDK 的 UIMessage。extra=allow：前端还带 metadata 等字段，这里不关心。"""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str = ""
+    role: Literal["user", "assistant", "system"] = "user"
+    parts: list[UIMessagePart] = Field(default_factory=list)
+
+
+class ChatStreamRequest(BaseModel):
+    """POST /api/ai/chat-stream/{thread_id} 的请求体。
+
+    前端用 `useChat`，默认发 `{id, messages, trigger, messageId}`，我们只取 messages，
+    另外带上本轮的 thinking / search。**只发最后一条 user 消息**：
+    历史由 checkpointer 按 thread_id 维护，发全量会让 LangGraph 重复累积。
     """
 
-    text: str = ""
-    images: list[str] = Field(default_factory=list)
+    messages: list[UIMessage] = Field(min_length=1)
     # 本轮是否开启深度思考 / 联网搜索，默认都开（思考链要有数据就必须开）
     thinking: bool = True
     search: bool = True
-
-    @model_validator(mode="after")
-    def _require_content(self) -> "ChatStreamRequest":
-        if not self.text.strip() and not self.images:
-            msg = "text 与 images 不能同时为空"
-            raise ValueError(msg)
-        return self
 
 
 class OssUploadResponse(BaseModel):
