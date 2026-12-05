@@ -20,7 +20,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 后端 **Python + FastAPI**，独立进程跑在 `127.0.0.1:8000`，代码在 `backend/`；浏览器直连，跨域由 FastAPI 的 CORSMiddleware 放行。
 - AI 层用 **LangChain Python**（`create_agent` + `ChatDeepSeek`）接 DeepSeek，走阿里百炼 OpenAI 兼容端点；会话记忆用 **LangGraph `AsyncSqliteSaver`**（`data/checkpoints.sqlite`），按 `thread_id` 隔离。
 - 图片上传走**阿里云 OSS Python SDK v2**（`alibabacloud-oss-v2`）。
-- 前端**不再用 AI SDK 的 `useChat`**：流式协议是自定义 SSE（见第四节），解析在 `features/chat/lib/stream-chat.ts`。`ai` 依赖暂留，等适配器成熟再评估切回。
+- 前端**不再用 AI SDK 的 `useChat`**：流式协议是自定义 SSE（见第四节），封在 `lib/api/` 里。`ai` 依赖暂留，等适配器成熟再评估切回。
 
 > **分支约定**：当前分支 `feat/fastapi-backend` 是对 master 上 Hono（TypeScript）后端的替代实验。
 > 两个分支互不打扰、永不合并。master 的 `server/api/` 与本文档不再是同一套实现，别混着看。
@@ -68,7 +68,9 @@ features/chat/              # 聊天域
   components/               #   UI：chat-workspace / chat-input / message-list / sidebar / 批量抽屉
   stores/                   #   zustand：sessions-store / pending-draft-store / model-options-store
   types.ts                  #   手写响应类型，与 backend/app/api/schemas/chat.py 对齐
-lib/                        # 全局工具：api-client（apiFetch / apiUrl / API_BASE_URL）、utils（cn）
+lib/api/                    # 后端端点封装：client（基址/错误）/ sse（帧解析）/ chat / oss
+  index.ts                  #   统一出口 `api.chat.*` / `api.oss.*`
+lib/                        # 全局工具：utils（再导出 cn）
 docs/                       # 项目笔记与约定（索引见第五节）
 ```
 
@@ -79,14 +81,15 @@ docs/                       # 项目笔记与约定（索引见第五节）
 
 ## 四、前后端契约（最容易出错的地方）
 
-1. **前端不经过 Next 转发**：`lib/api-client.ts` 里 `API_BASE_URL` 默认 `http://127.0.0.1:8000`，
-   可用 `NEXT_PUBLIC_API_BASE_URL` 覆盖。所有请求走 `apiFetch()` 或 `apiUrl()`，不要在组件里硬编码地址。
-2. **TS 类型是手写的**：`features/chat/types.ts` 与 `backend/app/api/schemas/chat.py` 一一对应，
-   **改一侧必须同步另一侧**（Hono 时期的 RPC 自动推导已经不存在了）。
-3. **流式端点不走 `apiFetch`**：`/api/ai/chat-stream/*` 是自定义 SSE，由
-   `features/chat/lib/stream-chat.ts` 的 `streamChat()` 用 fetch + `getReader()` 解析。
-   请求体是 `{text, images[], thinking, search}`，**不是** AI SDK 的 UIMessage 数组。
-   事件类型：`reasoning-delta` / `text-delta` / `done`（带 usage）/ `error`。
+1. **前端不经过 Next 转发**：`lib/api/client.ts` 里 `API_BASE_URL` 默认 `http://127.0.0.1:8000`，
+   可用 `NEXT_PUBLIC_API_BASE_URL` 覆盖。**业务代码只调 `api.chat.*` / `api.oss.*`**，
+   不出现 `fetch(...)`、`"/api/..."`、`JSON.stringify(...)`——端点路径只写在 `lib/api/` 里。
+2. **TS 类型是手写的**：响应类型（`SessionItem` / `HistoryMessage`）定义在 `lib/api/chat.ts`，
+   与 `backend/app/api/schemas/chat.py` 一一对应，**改一侧必须同步另一侧**；
+   `features/chat/types.ts` 只 re-export 响应类型并保留渲染模型（`ChatMessage` / `ChatPart`）。
+3. **流式端点不走 `apiFetch`**：`api.chat.streamMessage()` 内部用 fetch + `getReader()`
+   （协议解析在 `lib/api/sse.ts`）。请求体 `{text, images[], thinking, search}`，
+   **不是** AI SDK 的 UIMessage 数组。事件类型：`reasoning-delta` / `text-delta` / `done` / `error`。
 4. **CORS 必须显式列 origin**：`CORS_ORIGINS`（逗号分隔，默认 `localhost:3000` / `127.0.0.1:3000`），
    不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
 5. **错误响应形状**：统一 `{"detail": "...", "code": "..."}`，`detail` 恒为可展示字符串（422 已被压平），

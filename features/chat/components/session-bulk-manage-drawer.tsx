@@ -14,7 +14,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { apiFetch } from "@/lib/api-client"
+import { api } from "@/lib/api"
 import { useSessionsStore } from "../stores/sessions-store"
 import type { SessionItem } from "../types"
 
@@ -86,10 +86,7 @@ export function SessionBulkManageDrawer({
     setDeleting(true)
     setError("")
     try {
-      await apiFetch("/api/ai/sessions/batch-delete", {
-        method: "POST",
-        body: JSON.stringify({ threadIds }),
-      })
+      await api.chat.batchDeleteSessions(threadIds)
 
       removeSessions(threadIds)
       // 当前正在看的会话被删掉 → 回 /chat 入口，与单条删除行为一致

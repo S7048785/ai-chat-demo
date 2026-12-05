@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { ChangeEvent, FormEvent, KeyboardEvent } from "react"
 import type { FileUIPart } from "ai"
-import { z } from "zod"
 import {
   InputGroup,
   InputGroupAddon,
@@ -20,7 +19,7 @@ import {
   XIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { apiUrl } from "@/lib/api-client"
+import { api } from "@/lib/api"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,15 +34,6 @@ const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/bm
 
 /** 与后端 MAX_SIZE 保持一致：2MB。前端提前拦，避免白传一遍再被 400 */
 const MAX_SIZE = 2 * 1024 * 1024
-
-/**
- * /api/oss/upload 的响应校验：成功是 { url, key }，失败是 { error }。
- * 这个端点走 multipart，FastAPI 侧没有 TS 类型可用，所以用 fetch + zod 校验响应。
- */
-const uploadResponseSchema = z.union([
-  z.object({ url: z.string(), key: z.string() }),
-  z.object({ error: z.string() }),
-])
 
 type PendingImage = {
   id: string
@@ -117,18 +107,10 @@ export function ChatInput({
   }
 
   const uploadOne = async (img: PendingImage, file: File) => {
-    const form = new FormData()
-    form.append("file", file)
-
     try {
-      const res = await fetch(apiUrl("/api/oss/upload"), { method: "POST", body: form })
-      const parsed = uploadResponseSchema.safeParse(await res.json())
-      if (!parsed.success) throw new Error("上传失败，请稍后重试")
-      if ("error" in parsed.data) throw new Error(parsed.data.error)
-      if (!res.ok) throw new Error("上传失败，请稍后重试")
+      const { url } = await api.oss.uploadImage(file)
 
       // 成功后写回公网 url；previewUrl 继续用，避免缩略图闪一下
-      const { url } = parsed.data
       setImages((prev) => prev.map((it) => (it.id === img.id ? { ...it, url } : it)))
     } catch (err) {
       setError(err instanceof Error ? err.message : "上传失败，请稍后重试")

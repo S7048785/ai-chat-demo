@@ -31,10 +31,11 @@
 
 1. **`features/chat/types.ts` 与 `backend/app/api/schemas/chat.py` 必须同步改**。
    Hono 时期的 RPC 类型推导已经不存在，只改一侧会静默产出错误数据。
-2. **请求一律走 `lib/api-client.ts`**：JSON 用 `apiFetch()`，需要裸 URL（SSE / multipart）用 `apiUrl()`；
-   禁止在组件里硬编码 `http://127.0.0.1:8000`。
+2. **请求一律走 `lib/api/`**：业务代码调 `api.chat.*` / `api.oss.*`，不出现 `fetch(...)`、
+   `"/api/..."`、`JSON.stringify(...)`。端点路径、请求体、SSE 编码只写在 `lib/api/` 里。
+   需要裸 URL 的极少数场景才用 `apiUrl()`（来自 `lib/api/client.ts`）。
 3. **SSE 端点不能用 `apiFetch`**：它会读完整响应体，破坏流式协议。流式请求走
-   `features/chat/lib/stream-chat.ts` 的 `streamChat()`（fetch + getReader + 按空行切帧）。
+   `api.chat.streamMessage()`（内部 fetch + getReader，帧解析在 `lib/api/sse.ts`）。
 4. **CORS 必须显式列 origin**（`CORS_ORIGINS`），不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
 5. **SSE 帧编码只写在 `app/api/routes/chat.py`**：service 只产出事件字典
    （`reasoning-delta` / `text-delta` / `done` / `error`），不要在其他层拼 `data: ...` 字符串。

@@ -4,9 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { FileUIPart } from "ai"
 import { MessageList } from "./message-list"
 import { ChatInput } from "./chat-input"
-import { apiFetch } from "@/lib/api-client"
-import { streamChat } from "../lib/stream-chat"
-import type { ChatMessage, ChatPart, HistoryMessage } from "../types"
+import { api } from "@/lib/api"
+import type { HistoryMessage } from "@/lib/api"
+import type { ChatMessage, ChatPart } from "../types"
 import { useSessionsStore } from "../stores/sessions-store"
 import { useDraftStore } from "../stores/pending-draft-store"
 import { useModelOptionsStore } from "../stores/model-options-store"
@@ -15,7 +15,7 @@ import { useModelOptionsStore } from "../stores/model-options-store"
  * 聊天主体（不含侧边栏）：状态 + 数据流编排。
  *
  * 与旧实现的差别：不再用 `useChat`，改成自己维护 messages 数组 +
- * `streamChat()` 逐事件解析（协议见 lib/stream-chat.ts）。
+ * `api.chat.streamMessage()` 逐事件解析（端点与 SSE 协议都封装在 lib/api/）。
  * 之所以还保留 part 结构，是为了让 MessageList 的渲染逻辑不用重写。
  *
  * 只在 /chat/[threadId] 页使用，且挂了 key={threadId}（切换会话必然重新挂载），
@@ -136,10 +136,8 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
     let cancelled = false
     const controller = new AbortController()
 
-    apiFetch<{ messages: HistoryMessage[] }>(
-      `/api/ai/sessions/${encodeURIComponent(threadId)}/messages`,
-      { signal: controller.signal }
-    )
+    api.chat
+      .getMessages(threadId, controller.signal)
       .then((data) => {
         if (cancelled) return
         setMessages((data.messages ?? []).map(toChatMessage))
@@ -174,7 +172,7 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
       const options = useModelOptionsStore.getState()
 
       try {
-        for await (const event of streamChat({
+        for await (const event of api.chat.streamMessage({
           threadId,
           text,
           images,

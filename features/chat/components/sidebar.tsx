@@ -25,7 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useSessionsStore } from "../stores/sessions-store"
-import { apiFetch } from "@/lib/api-client"
+import { api } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { SessionBulkManageDrawer } from "./session-bulk-manage-drawer"
 import type { SessionItem } from "../types"
@@ -76,9 +76,7 @@ export function Sidebar() {
 
   const handleDelete = async () => {
     if (!target) return
-    await apiFetch(`/api/ai/sessions/${encodeURIComponent(target.thread_id)}`, {
-      method: "DELETE",
-    })
+    await api.chat.deleteSession(target.thread_id)
     removeSession(target.thread_id)
     // 删的是当前会话 → 跳回 /chat 入口
     if (target.thread_id === activeThreadId) {

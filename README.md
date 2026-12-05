@@ -35,7 +35,7 @@ uv run uvicorn app.main:app --reload --port 8000
 ```
 app/                # Next.js 页面（已无 api 路由，API 全部由 Python 后端承担）
 features/chat/      # 聊天域：components / stores / types.ts
-lib/api-client.ts   # 前端 API 客户端（apiFetch / apiUrl）
+lib/api/            # 前端 API 层：client / sse / chat / oss，业务代码只调 api.chat.*
 backend/            # Python 后端（FastAPI，独立进程）
 docs/               # 设计文档与踩坑记录
 ```

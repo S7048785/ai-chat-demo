@@ -76,8 +76,8 @@ OSS 图片上传。前端**不再用 AI SDK 的 useChat**，改为手写 fetch +
 | `done` | `{usage}` | 结束，带用量；`usage` 可能为 null |
 | `error` | `{detail}` | 流开始后的错误（此时 HTTP 已是 200） |
 
-前端解析在 `features/chat/lib/stream-chat.ts`：`fetch` → `getReader()` → 按 `\n\n` 切帧。
-不用 AI SDK 后，`useChat` 换成了 `ChatWorkspace` 自己维护的 `messages` 数组。
+前端解析在 `lib/api/sse.ts`（`readSseData`）+ `lib/api/chat.ts`（`streamMessage` 拼 URL、发请求、
+JSON.parse 成事件）。不用 AI SDK 后，`useChat` 换成了 `ChatWorkspace` 自己维护的 `messages` 数组。
 
 ## 五、为什么不用 `langchain-vercel-ai-sdk-adapter`
 
