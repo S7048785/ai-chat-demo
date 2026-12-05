@@ -20,11 +20,12 @@ export interface UploadedImage {
 }
 
 export const ossApi = {
-  async uploadImage(file: File): Promise<UploadedImage> {
+  /** signal 用于取消：组件卸载 / 用户移除图片时中断在途上传 */
+  async uploadImage(file: File, signal?: AbortSignal): Promise<UploadedImage> {
     const form = new FormData()
     form.append("file", file)
 
-    const res = await fetch(apiUrl("/api/oss/upload"), { method: "POST", body: form })
+    const res = await fetch(apiUrl("/api/oss/upload"), { method: "POST", body: form, signal })
     const body: unknown = await res.json().catch(() => null)
 
     if (!res.ok) {

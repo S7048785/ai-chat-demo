@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useRef } from "react"
 import type { ChangeEvent, FormEvent, KeyboardEvent } from "react"
 import type { FileUIPart } from "ai"
 import {
@@ -16,10 +16,10 @@ import {
   ImagePlusIcon,
   Loader2Icon,
   PlusIcon,
+  TriangleAlertIcon,
   XIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { api } from "@/lib/api"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,33 +28,16 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useDraftStore } from "../stores/pending-draft-store"
 import { useModelOptionsStore } from "../stores/model-options-store"
-
-/** 与后端 OSS 路由的白名单保持一致（backend/app/api/routes/oss.py，待实现） */
-const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/bmp"
-
-/** 与后端 MAX_SIZE 保持一致：2MB。前端提前拦，避免白传一遍再被 400 */
-const MAX_SIZE = 2 * 1024 * 1024
-
-type PendingImage = {
-  id: string
-  /** 本地预览地址（object URL）：选完立刻显示，不等上传结果 */
-  previewUrl: string
-  mediaType: string
-  filename: string
-  /** 上传成功后的公网地址；null = 还在上传中，此时禁止发送 */
-  url: string | null
-}
+import { IMAGE_ACCEPT, useImageUpload } from "../hooks/use-image-upload"
 
 /**
- * 输入框：参考 shadcn AI Elements 的 chat-example 形态——
- * 多行 textarea + 底部工具行（图片上传 / 发送）。
+ * 输入框：多行 textarea + 底部工具行（图片上传 / 思考与联网开关 / 发送）。
  *
- * - Enter 发送，Shift+Enter 换行。
- * - 草稿按 draftKey 存到 zustand store（每会话独立），切换会话后回来能恢复；
- *   发送时清空该会话草稿。
- * - 图片：选完立即用 object URL 本地回显，同时上传 OSS；全部上传成功才允许发送，
- *   发送时只把 OSS 公网 url 交给上层（不传 base64，避免请求体膨胀）。
- *   待发送图片不跨会话持久化——object URL 生命周期绑在当前挂载上，切会话即失效。
+ * - Enter 发送，Shift+Enter 换行；**输入法组字中的回车不发送**（见 handleKeyDown）。
+ * - 草稿按 draftKey 存到 zustand store（每会话独立），发送时清空。
+ * - 图片：上传编排（并发、失败重试、abort、object URL 清理）全在
+ *   `hooks/use-image-upload.ts`，这里只负责渲染与提交；最多 3 张。
+ * - 发送时只把 OSS 公网 url 交给上层（不传 base64，避免请求体膨胀）。
  */
 export function ChatInput({
   disabled,
@@ -79,105 +62,52 @@ export function ChatInput({
   const search = useModelOptionsStore((s) => s.search)
   const toggleSearch = useModelOptionsStore((s) => s.toggleSearch)
 
-  const [images, setImages] = useState<PendingImage[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const {
+    images,
+    rejected,
+    attachments,
+    maxCount,
+    atLimit,
+    uploading,
+    failedCount,
+    addFiles,
+    remove,
+    retry,
+    reset,
+  } = useImageUpload()
 
-  // 卸载清理要读「最新」的图片列表：用 effect 同步 ref，避免闭包里拿到初始空数组
-  const imagesRef = useRef<PendingImage[]>([])
-  useEffect(() => {
-    imagesRef.current = images
-  }, [images])
-
-  useEffect(() => {
-    return () => {
-      // 组件卸载（如切换会话）时释放本地预览地址，避免内存泄漏
-      for (const img of imagesRef.current) URL.revokeObjectURL(img.previewUrl)
-    }
-  }, [])
-
-  const uploading = images.some((img) => img.url === null)
-  const canSend = (draft.trim().length > 0 || images.length > 0) && !disabled && !uploading
-
-  const removeImage = (id: string) => {
-    setImages((prev) => {
-      const target = prev.find((img) => img.id === id)
-      if (target) URL.revokeObjectURL(target.previewUrl)
-      return prev.filter((img) => img.id !== id)
-    })
-  }
-
-  const uploadOne = async (img: PendingImage, file: File) => {
-    try {
-      const { url } = await api.oss.uploadImage(file)
-
-      // 成功后写回公网 url；previewUrl 继续用，避免缩略图闪一下
-      setImages((prev) => prev.map((it) => (it.id === img.id ? { ...it, url } : it)))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "上传失败，请稍后重试")
-      removeImage(img.id)
-    }
-  }
+  // 有图必须全部上传完成才能发；失败的图不阻塞发送，但不会被带上
+  const canSend = (draft.trim().length > 0 || attachments.length > 0) && !disabled && !uploading
 
   const handleFiles = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? [])
     // 清空 value：否则同一张图第二次选择不会触发 change
     e.target.value = ""
     if (picked.length === 0) return
-
-    setError(null)
-
-    const tasks: { img: PendingImage; file: File }[] = []
-    for (const file of picked) {
-      if (!file.type.startsWith("image/")) {
-        setError(`只支持图片文件：${file.name}`)
-        continue
-      }
-      if (file.size > MAX_SIZE) {
-        setError(`图片不能超过 2MB：${file.name}`)
-        continue
-      }
-      tasks.push({
-        img: {
-          id: crypto.randomUUID(),
-          previewUrl: URL.createObjectURL(file),
-          mediaType: file.type,
-          filename: file.name,
-          url: null,
-        },
-        file,
-      })
-    }
-    if (tasks.length === 0) return
-
-    setImages((prev) => [...prev, ...tasks.map((t) => t.img)])
-    // 并发上传：单张失败只移除它自己，不影响其他图片
-    for (const { img, file } of tasks) void uploadOne(img, file)
+    addFiles(picked)
   }
 
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     if (!canSend) return
 
-    const files: FileUIPart[] = []
-    for (const img of images) {
-      if (img.url) {
-        files.push({
-          type: "file",
-          mediaType: img.mediaType,
-          filename: img.filename,
-          url: img.url,
-        })
-      }
-    }
-
-    onSubmit(draft.trim(), files)
+    onSubmit(draft.trim(), attachments)
     clearDraft(draftKey)
-    for (const img of images) URL.revokeObjectURL(img.previewUrl)
-    setImages([])
-    setError(null)
+    // 发送即清空：abort 在途上传、revoke 预览地址
+    reset()
   }
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    /**
+     * 输入法组字期间的回车是「上屏 / 选词」，不是发送。
+     *
+     * - `isComposing`：compositionstart 之后为 true，最可靠的判据；
+     * - `keyCode === 229`：部分浏览器（Safari / 旧 Chromium）在 compositionend
+     *   之后紧接的那次 keydown 里 isComposing 已变回 false，但 keyCode 仍是 229。
+     *   只判 isComposing 会漏掉这一次，表现就是「选完词顺手回车，消息直接发出去了」。
+     */
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
+
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault()
       formRef.current?.requestSubmit()
@@ -193,34 +123,44 @@ export function ChatInput({
       <input
         ref={fileInputRef}
         type="file"
-        accept={ACCEPT}
+        accept={IMAGE_ACCEPT}
         multiple
         hidden
         onChange={handleFiles}
       />
 
       <InputGroup className="">
-        {/* 待发送图片预览：上传中盖一层 loading，右上角可移除 */}
+        {/* 待发送图片预览：上传中盖 loading，失败可点重试，右上角可移除 */}
         {images.length > 0 && (
-          <div className="flex w-full flex-wrap gap-2 px-2.5 pt-2">
+          <div className="flex w-full flex-wrap items-center gap-2 px-2.5 pt-2">
             {images.map((img) => (
               <div
                 key={img.id}
-                className="relative size-16 overflow-hidden rounded-md border border-border bg-muted"
+                className={cn(
+                  "relative size-16 overflow-hidden rounded-md border bg-muted",
+                  img.status === "failed" ? "border-destructive/60" : "border-border"
+                )}
               >
-                <img
-                  src={img.previewUrl}
-                  alt={img.filename}
-                  className="size-full object-cover"
-                />
-                {img.url === null && (
+                <img src={img.previewUrl} alt={img.filename} className="size-full object-cover" />
+                {img.status === "uploading" && (
                   <div className="absolute inset-0 grid place-items-center bg-background/60">
                     <Loader2Icon className="size-4 animate-spin text-muted-foreground" />
                   </div>
                 )}
+                {img.status === "failed" && (
+                  <button
+                    type="button"
+                    onClick={() => retry(img.id)}
+                    aria-label={`重试上传 ${img.filename}`}
+                    title={img.error ?? "上传失败，点击重试"}
+                    className="absolute inset-0 grid place-items-center bg-destructive/20 text-destructive"
+                  >
+                    <TriangleAlertIcon className="size-5" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => removeImage(img.id)}
+                  onClick={() => remove(img.id)}
                   aria-label={`移除图片 ${img.filename}`}
                   className="absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-background/85 text-muted-foreground hover:text-foreground"
                 >
@@ -228,10 +168,18 @@ export function ChatInput({
                 </button>
               </div>
             ))}
+            <span className="text-xs text-muted-foreground">
+              {images.length}/{maxCount}
+            </span>
           </div>
         )}
 
-        {error && <p className="w-full px-2.5 pt-1 text-xs text-destructive">{error}</p>}
+        {/* 选文件阶段被拒的原因 + 上传失败提示，分开展示避免互相覆盖 */}
+        {(rejected || failedCount > 0) && (
+          <p className="w-full px-2.5 pt-1 text-xs text-destructive">
+            {rejected ?? `${failedCount} 张图片上传失败，点击图片可重试`}
+          </p>
+        )}
 
         <InputGroupTextarea
           value={draft}
@@ -260,7 +208,8 @@ export function ChatInput({
             </DropdownMenuTrigger>
             {/* 输入框贴在页面底部，菜单向上弹；宽度写死，否则会跟着 1 个图标的锚点一样窄 */}
             <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-48">
-              <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+              {/* 到上限就禁用，别让用户选完文件才被拒 */}
+              <DropdownMenuItem disabled={atLimit} onClick={() => fileInputRef.current?.click()}>
                 <ImagePlusIcon />
                 上传图片
               </DropdownMenuItem>
