@@ -1,19 +1,37 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import type { FileUIPart } from "ai"
 
 import { api } from "@/lib/api"
 import { DEFAULT_MAX_IMAGES, MAX_IMAGE_SIZE } from "../constants"
+import { selectImages, useDraftStore } from "../stores/pending-draft-store"
 import type { PendingImage } from "../types"
 
-interface UseImageUploadOptions {
-  maxSize?: number
-  /** 单条消息的图片数量上限 */
-  maxCount?: number
-  /** 同时进行的上传数上限。选一堆图时不必把请求全打出去 */
-  concurrency?: number
+interface UploadRegistry {
+  /** id → 原始 File（重试上传要用；不可序列化，不进 store） */
+  files: Map<string, File>
+  /** id → 在途请求 */
+  controllers: Map<string, AbortController>
+  /** id → object URL（统一从这里 revoke） */
+  previews: Map<string, string>
 }
+
+/**
+ * 上传资源登记表放模块级，并用 globalThis 兜住 HMR 重建。
+ *
+ * 为什么不能跟着组件走：`ChatWorkspace` 挂了 key={threadId}，切换会话就会卸载重建。
+ * 如果这些资源随组件销毁，切走的会话里正在上传的图会被 abort 成死状态，
+ * 回来时既没有结果也没法重试。图片的**展示状态**在 draft store（跨组件），
+ * **不可序列化的资源**（File / controller / object URL）在这里，两者靠 id 对应。
+ */
+const registry: UploadRegistry = ((
+  globalThis as { __chatUploadRegistry?: UploadRegistry }
+).__chatUploadRegistry ??= {
+  files: new Map(),
+  controllers: new Map(),
+  previews: new Map(),
+})
 
 /**
  * 判断当前这批图片能不能发送：只要有图还在上传、或有任何一张失败，就不能发。
@@ -27,81 +45,74 @@ function blockReasonOf(images: PendingImage[]): string | null {
   return null
 }
 
+interface UseImageUploadOptions {
+  maxSize?: number
+  /** 单条消息的图片数量上限 */
+  maxCount?: number
+  /** 同时进行的上传数上限。选一堆图时不必把请求全打出去 */
+  concurrency?: number
+}
+
 /**
  * 待发送图片的上传编排：选文件 → 本地预览 → 上传 OSS → 产出可发送的 part。
+ *
+ * 状态按 draftKey 存在 `useDraftStore`，**切换会话不丢、上传继续**；
+ * 只有「提示文案」是组件本地状态（切走就没了，但失败本身记在图片状态里，回来仍会提示）。
  *
  * 行为约定：
  * - 选完立刻用 object URL 回显，上传在后台跑（并发上限 concurrency）；
  * - 失败的图片**保留**并标 `failed`（可点重试 / 移除），不静默删掉；
  * - **全部上传成功前不允许发送**（`blockedReason` 非空、`checkReady()` 返回原因）；
- * - 卸载时 abort 在途请求并 revoke 所有预览地址；
- * - 只有 `ready` 的图片会变成可发送的 `FileUIPart`。
+ * - object URL 只在「移除 / 发送清空」时 revoke —— 切换会话不 revoke，否则回来预览是白的。
  */
-export function useImageUpload({
-  maxSize = MAX_IMAGE_SIZE,
-  maxCount = DEFAULT_MAX_IMAGES,
-  concurrency = 3,
-}: UseImageUploadOptions = {}) {
-  const [images, setImages] = useState<PendingImage[]>([])
-  /** 需要用户注意的提示：选文件被拒、发送被阻止等，与单张图的上传失败分开 */
+export function useImageUpload(
+  draftKey: string,
+  { maxSize = MAX_IMAGE_SIZE, maxCount = DEFAULT_MAX_IMAGES, concurrency = 3 }: UseImageUploadOptions = {}
+) {
+  const images = useDraftStore(selectImages(draftKey))
+  /** 提示：选文件被拒、发送被阻止等（组件本地，切会话即丢） */
   const [notice, setNotice] = useState<string | null>(null)
 
-  // File 不适合放 state（不可序列化、也没人渲染它），按 id 单独存
-  const files = useRef(new Map<string, File>())
-  const controllers = useRef(new Map<string, AbortController>())
-  // object URL 单独登记：删除 / 清空 / 卸载都从这一处 revoke，避免散落在三处漏掉或重复
-  const previews = useRef(new Map<string, string>())
-  // 卸载后不要再 setState。用对象包一层，cleanup 里拿局部引用，不直接碰 ref.current
-  const alive = useRef({ alive: true })
-  // 发送前的校验要读「最新」状态：闭包里的 images 可能落后于 ref
-  const latest = useRef<PendingImage[]>([])
+  /**
+   * 写图片列表。走 store 的 setImages 而不是组件 state：
+   * 上传可能在组件卸载之后才完成（用户切走了），这时仍要把结果写回对应会话。
+   */
+  const updateImages = useCallback(
+    (updater: (prev: PendingImage[]) => PendingImage[]) =>
+      useDraftStore.getState().setImages(draftKey, updater),
+    [draftKey]
+  )
 
-  useEffect(() => {
-    latest.current = images
-  }, [images])
+  /** 读最新列表（额度计算、发送前校验都要最新的，不能用渲染时的闭包快照） */
+  const readImages = useCallback(
+    () => useDraftStore.getState().images[draftKey] ?? [],
+    [draftKey]
+  )
 
-  useEffect(() => {
-    const holder = alive.current
-    const controllerMap = controllers.current
-    const fileMap = files.current
-    const previewMap = previews.current
+  const upload = useCallback(
+    async (item: PendingImage) => {
+      const file = registry.files.get(item.id)
+      if (!file) return
 
-    holder.alive = true
+      const controller = new AbortController()
+      registry.controllers.set(item.id, controller)
 
-    return () => {
-      holder.alive = false
-      for (const controller of controllerMap.values()) controller.abort()
-      controllerMap.clear()
-      fileMap.clear()
-      for (const url of previewMap.values()) URL.revokeObjectURL(url)
-      previewMap.clear()
-    }
-  }, [])
-
-  const upload = useCallback(async (item: PendingImage) => {
-    const file = files.current.get(item.id)
-    if (!file) return
-
-    const controller = new AbortController()
-    controllers.current.set(item.id, controller)
-
-    try {
-      const { url } = await api.oss.uploadImage(file, controller.signal)
-      if (!alive.current.alive) return
-      setImages((prev) =>
-        prev.map((it) => (it.id === item.id ? { ...it, status: "ready", url } : it))
-      )
-    } catch (err) {
-      // 主动取消（移除 / 卸载）不算失败
-      if (controller.signal.aborted || !alive.current.alive) return
-      const message = err instanceof Error ? err.message : "上传失败，请稍后重试"
-      setImages((prev) =>
-        prev.map((it) => (it.id === item.id ? { ...it, status: "failed", error: message } : it))
-      )
-    } finally {
-      controllers.current.delete(item.id)
-    }
-  }, [])
+      try {
+        const { url } = await api.oss.uploadImage(file, controller.signal)
+        updateImages((prev) => prev.map((it) => (it.id === item.id ? { ...it, status: "ready", url } : it)))
+      } catch (err) {
+        // 主动取消（移除 / 发送清空）不算失败
+        if (controller.signal.aborted) return
+        const message = err instanceof Error ? err.message : "上传失败，请稍后重试"
+        updateImages((prev) =>
+          prev.map((it) => (it.id === item.id ? { ...it, status: "failed", error: message } : it))
+        )
+      } finally {
+        registry.controllers.delete(item.id)
+      }
+    },
+    [updateImages]
+  )
 
   /** 有并发上限的简单 worker pool：N 个 worker 抢同一个队列 */
   const startUploads = useCallback(
@@ -139,9 +150,8 @@ export function useImageUpload({
         valid.push(file)
       }
 
-      // 用 ref 而不是 state 算已用额度：同一 tick 里连续调用两次 addFiles 时，
-      // state 还没提交，闭包里读到的是旧长度，会放过超额的那一批。
-      const room = Math.max(0, maxCount - latest.current.length)
+      // 额度按 store 里的最新数量算：同一 tick 连续调用两次也不会超额
+      const room = Math.max(0, maxCount - readImages().length)
       const acceptedFiles = valid.slice(0, room)
       if (valid.length > acceptedFiles.length) {
         problems.push(`最多 ${maxCount} 张图片，已忽略 ${valid.length - acceptedFiles.length} 张`)
@@ -150,8 +160,8 @@ export function useImageUpload({
       const accepted: PendingImage[] = acceptedFiles.map((file) => {
         const id = crypto.randomUUID()
         const previewUrl = URL.createObjectURL(file)
-        files.current.set(id, file)
-        previews.current.set(id, previewUrl)
+        registry.files.set(id, file)
+        registry.previews.set(id, previewUrl)
         return {
           id,
           previewUrl,
@@ -165,61 +175,66 @@ export function useImageUpload({
       setNotice(problems.length > 0 ? problems.join("；") : null)
       if (accepted.length === 0) return
 
-      // 立刻同步 ref，供同 tick 的下一次调用计算额度、以及发送前的校验
-      latest.current = [...latest.current, ...accepted]
-      setImages((prev) => [...prev, ...accepted])
+      updateImages((prev) => [...prev, ...accepted])
       startUploads(accepted)
     },
-    [maxSize, maxCount, startUploads]
+    [maxSize, maxCount, readImages, updateImages, startUploads]
   )
 
-  const remove = useCallback((id: string) => {
-    controllers.current.get(id)?.abort()
-    controllers.current.delete(id)
-    files.current.delete(id)
+  const remove = useCallback(
+    (id: string) => {
+      registry.controllers.get(id)?.abort()
+      registry.controllers.delete(id)
+      registry.files.delete(id)
 
-    const previewUrl = previews.current.get(id)
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
-    previews.current.delete(id)
+      const previewUrl = registry.previews.get(id)
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      registry.previews.delete(id)
 
-    latest.current = latest.current.filter((img) => img.id !== id)
-    setImages((prev) => prev.filter((img) => img.id !== id))
-  }, [])
+      updateImages((prev) => prev.filter((img) => img.id !== id))
+    },
+    [updateImages]
+  )
 
   /** 失败重试：保留原来的预览，重新走一次上传 */
   const retry = useCallback(
     (id: string) => {
-      const item = latest.current.find((img) => img.id === id)
-      if (!item || !files.current.has(id)) return
+      const target = readImages().find((img) => img.id === id)
+      if (!target || !registry.files.has(id)) return
 
-      const pending: PendingImage = { ...item, status: "uploading", error: undefined }
-      latest.current = latest.current.map((it) => (it.id === id ? pending : it))
-      setImages((prev) => prev.map((it) => (it.id === id ? pending : it)))
+      const pending: PendingImage = { ...target, status: "uploading", error: undefined }
+      updateImages((prev) => prev.map((it) => (it.id === id ? pending : it)))
       startUploads([pending])
     },
-    [startUploads]
+    [readImages, updateImages, startUploads]
   )
 
-  /** 发送成功后 / 手动清空：abort 在途、revoke 预览、清列表 */
+  /**
+   * 发送成功后清空本会话的图片：abort 在途、revoke object URL、从 store 移除。
+   * 只处理**当前 draftKey 的**图片，不能误伤其他会话正在传的图。
+   */
   const reset = useCallback(() => {
-    for (const controller of controllers.current.values()) controller.abort()
-    controllers.current.clear()
-    files.current.clear()
-    for (const url of previews.current.values()) URL.revokeObjectURL(url)
-    previews.current.clear()
+    for (const img of readImages()) {
+      registry.controllers.get(img.id)?.abort()
+      registry.controllers.delete(img.id)
+      registry.files.delete(img.id)
 
-    latest.current = []
-    setImages([])
+      const previewUrl = registry.previews.get(img.id)
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      registry.previews.delete(img.id)
+    }
+
+    useDraftStore.getState().clearImages(draftKey)
     setNotice(null)
-  }, [])
+  }, [draftKey, readImages])
 
   /**
-   * 发送前的守卫：读 ref 里的最新状态，不依赖渲染时的派生值。
+   * 发送前的守卫：读 store 里的最新状态，不依赖渲染时的派生值。
    * 返回阻止原因，null 表示可以发。连续点击 / 状态刚切换的竞态都能拦住。
    */
-  const checkReady = useCallback((): string | null => blockReasonOf(latest.current), [])
+  const checkReady = useCallback((): string | null => blockReasonOf(readImages()), [readImages])
 
-  /** 渲染用的阻止原因（与 checkReady 同源，只是数据来自 state） */
+  /** 渲染用的阻止原因（与 checkReady 同源，只是数据来自订阅到的 state） */
   const blockedReason = useMemo(() => blockReasonOf(images), [images])
 
   /** 可发送的附件：只有上传成功（ready）的才算 */

@@ -16,6 +16,7 @@ import { useModelOptionsStore } from "../stores/model-options-store"
  * 1. 草稿（zustand，按 draftKey 隔离）；
  * 2. 本轮模型开关（思考 / 联网）；
  * 3. 图片上传编排（useImageUpload：数量上限、并发、失败重试、abort）。
+ *    图片状态按 draftKey 存在 draft store 里，**切换会话不丢，上传继续**。
  *
  * 提交守卫也在这里：先按最新上传状态校验，全部成功才把 text + attachments 交给上层。
  */
@@ -50,7 +51,7 @@ export function ChatComposer({
     reset,
     checkReady,
     warn,
-  } = useImageUpload()
+  } = useImageUpload(draftKey)
 
   // 图片必须全部上传成功才能发：还在上传、或有任何一张失败，blockedReason 都非空
   const canSubmit = (draft.trim().length > 0 || attachments.length > 0) && !disabled && !blockedReason
