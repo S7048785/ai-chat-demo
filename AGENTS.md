@@ -18,7 +18,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - 前端 **Next.js（App Router）**，用 **AI SDK（`ai` + `@ai-sdk/react`）** 做流式对话，页面在 `app/chat/`。
 - 后端 **Python + FastAPI**，独立进程跑在 `127.0.0.1:8000`，代码在 `backend/`；浏览器直连，跨域由 FastAPI 的 CORSMiddleware 放行。
-- AI 层（LangChain agent 接 DeepSeek，走阿里百炼 OpenAI 兼容端点）、会话记忆、OSS 图片上传**尚未在 Python 侧重写**，`backend/app/ai/` 只预留了目录。
+- AI 层用 **LangChain Python**（`create_agent` + `ChatDeepSeek`）接 DeepSeek，走阿里百炼 OpenAI 兼容端点；会话记忆用 **LangGraph `AsyncSqliteSaver`**（`data/checkpoints.sqlite`），按 `thread_id` 隔离。
+- 图片上传走**阿里云 OSS Python SDK v2**（`alibabacloud-oss-v2`）。
+- 前端**不再用 AI SDK 的 `useChat`**：流式协议是自定义 SSE（见第四节），解析在 `features/chat/lib/stream-chat.ts`。`ai` 依赖暂留，等适配器成熟再评估切回。
 
 > **分支约定**：当前分支 `feat/fastapi-backend` 是对 master 上 Hono（TypeScript）后端的替代实验。
 > 两个分支互不打扰、永不合并。master 的 `server/api/` 与本文档不再是同一套实现，别混着看。
@@ -59,7 +61,7 @@ backend/                    # Python 后端（独立进程）
       routes/               # 一个模块 = 一个 APIRouter = 一组端点
       schemas/              # Pydantic 请求/响应模型（chat.py 是前后端契约）
     services/               # 业务层：不碰 Request/Response
-    ai/                     # AI 域预留：agent / checkpointer / middleware / prompts
+    ai/                     # agent.py（组装）/ model.py（ChatDeepSeek）/ checkpointer.py / middleware/ / prompts.py
   tests/                    # pytest
 components/ui/              # shadcn/ui 组件（`pnpm exec shadcn add` 生成；drawer 来自 basecn）
 features/chat/              # 聊天域
@@ -81,8 +83,10 @@ docs/                       # 项目笔记与约定（索引见第五节）
    可用 `NEXT_PUBLIC_API_BASE_URL` 覆盖。所有请求走 `apiFetch()` 或 `apiUrl()`，不要在组件里硬编码地址。
 2. **TS 类型是手写的**：`features/chat/types.ts` 与 `backend/app/api/schemas/chat.py` 一一对应，
    **改一侧必须同步另一侧**（Hono 时期的 RPC 自动推导已经不存在了）。
-3. **流式端点不走 `apiFetch`**：`/api/ai/chat-stream/*` 是 SSE，用 `apiUrl()` 拼绝对地址交给
-   `DefaultChatTransport`；`apiFetch` 会读完整响应体，破坏流式协议。
+3. **流式端点不走 `apiFetch`**：`/api/ai/chat-stream/*` 是自定义 SSE，由
+   `features/chat/lib/stream-chat.ts` 的 `streamChat()` 用 fetch + `getReader()` 解析。
+   请求体是 `{text, images[], thinking, search}`，**不是** AI SDK 的 UIMessage 数组。
+   事件类型：`reasoning-delta` / `text-delta` / `done`（带 usage）/ `error`。
 4. **CORS 必须显式列 origin**：`CORS_ORIGINS`（逗号分隔，默认 `localhost:3000` / `127.0.0.1:3000`），
    不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
 5. **错误响应形状**：统一 `{"detail": "...", "code": "..."}`，`detail` 恒为可展示字符串（422 已被压平），
@@ -93,7 +97,7 @@ docs/                       # 项目笔记与约定（索引见第五节）
 | 要改什么 | 先读 |
 |---|---|
 | 后端目录结构、启动、契约同步 | `backend/README.md`、`docs/fastapi-backend.md` |
-| 前后端契约与迁移进度对照 | `docs/fastapi-backend.md` |
+| 前后端契约与迁移进度对照 | `docs/fastapi-backend.md`（含 SSE 协议、adapter 实测结论） |
 | AI 域设计（agent 怎么搭） | `docs/ai-architecture.md`（**Hono/TS 时期记录，代码已删，结构思路参考**） |
 | 会话契约（UIMessage、thread_id、thinking/search） | `docs/ai-chat-contract.md`（**「不要发全量 messages」仍然有效**） |
 | 模型 / 端点 / 联网 / 思考 | `ROLE.md` 第二节 + `docs/ai-model-rules.md`（**规则仍然有效**） |

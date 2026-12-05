@@ -33,8 +33,14 @@
    Hono 时期的 RPC 类型推导已经不存在，只改一侧会静默产出错误数据。
 2. **请求一律走 `lib/api-client.ts`**：JSON 用 `apiFetch()`，需要裸 URL（SSE / multipart）用 `apiUrl()`；
    禁止在组件里硬编码 `http://127.0.0.1:8000`。
-3. **SSE 端点不能用 `apiFetch`**：它会读完整响应体，破坏流式协议。
+3. **SSE 端点不能用 `apiFetch`**：它会读完整响应体，破坏流式协议。流式请求走
+   `features/chat/lib/stream-chat.ts` 的 `streamChat()`（fetch + getReader + 按空行切帧）。
 4. **CORS 必须显式列 origin**（`CORS_ORIGINS`），不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
+5. **SSE 帧编码只写在 `app/api/routes/chat.py`**：service 只产出事件字典
+   （`reasoning-delta` / `text-delta` / `done` / `error`），不要在其他层拼 `data: ...` 字符串。
+   将来换协议（切回 AI SDK）只改这一个函数 + 前端解析器。
+6. **只发最后一条用户消息**：请求体是 `{text, images[], thinking, search}`，不要改成发全量历史——
+   LangGraph 的 messages reducer 会把每条都当新消息追加，历史会重复累积。
 
 ## 三、模型与联网搜索硬规则
 
@@ -43,4 +49,6 @@
 > 该文档写于 Hono/TS 时期，**代码路径已失效，但规则本身在 Python 侧同样适用**。
 > 别凭记忆或模型自述下结论，否则会重犯已踩过的坑。
 
-> 当前状态：Python 侧尚未接入模型，`backend/app/ai/` 只是目录预留；接入时按上述规则实现。
+> 当前实现：`app/ai/model.py`（ChatDeepSeek）+ `app/ai/middleware/model_options.py`
+> （按 context 覆盖 `extra_body` 里的 `enable_thinking` / `enable_search`）。
+> 基线两个开关都是 `true`，middeware 每轮覆盖；改基线前先按上一段做 A/B 实测。
