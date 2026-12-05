@@ -4,7 +4,7 @@
 换成 Python + FastAPI（独立进程）。**与 master 的 Hono 实现互不打扰、永不合并。**
 
 对话主链路已打通：SQLite 会话清单 + LangGraph checkpointer 记忆 + DeepSeek 流式 +
-OSS 图片上传。前端**不再用 AI SDK 的 useChat**，改为手写 fetch + SSE 解析。
+OSS 图片上传。流式对话由前端 `useChat` 消费，后端按 **AI SDK UI Message Stream 协议**输出帧。
 
 ## 一、进程与链路
 
@@ -59,25 +59,41 @@ OSS 图片上传。前端**不再用 AI SDK 的 useChat**，改为手写 fetch +
 实测：Python 的 `AsyncSqliteSaver` 能直接读 TS 版（`@langchain/langgraph-checkpoint-sqlite`）
 写的旧 checkpoint，格式互通，**旧会话切换过去历史照常显示**。
 
-## 四、SSE 协议（自定义，不是 AI SDK 的）
+## 四、流式协议（AI SDK UI Message Stream）
 
-`POST /api/ai/chat-stream/{thread_id}`，请求体 JSON：
+`POST /api/ai/chat-stream/{thread_id}`，请求体是 `useChat` 的标准结构：
 
 ```json
-{ "text": "你好", "images": ["https://.../a.png"], "thinking": true, "search": false }
+{
+  "messages": [{ "id": "u1", "role": "user", "parts": [
+    { "type": "text", "text": "你好" },
+    { "type": "file", "mediaType": "image/png", "url": "https://.../a.png" }
+  ]}],
+  "thinking": true,
+  "search": false
+}
 ```
 
-响应 `text/event-stream`，每帧 `data: {json}` + 空行：
+只发**最后一条 user 消息**（历史由 checkpointer 维护）。后端 `extract_user_message` 从 parts 里
+取 text 与 `mediaType` 以 `image/` 开头的 file url。
 
-| type | 载荷 | 说明 |
-|---|---|---|
-| `reasoning-delta` | `{delta}` | 思考链增量（模型 `enable_thinking=true` 时才有） |
-| `text-delta` | `{delta}` | 正文增量 |
-| `done` | `{usage}` | 结束，带用量；`usage` 可能为 null |
-| `error` | `{detail}` | 流开始后的错误（此时 HTTP 已是 200） |
+响应头必须带 `x-vercel-ai-ui-message-stream: v1`，帧为 `data: {json}` + 空行，结尾 `data: [DONE]`：
 
-前端解析在 `lib/api/sse.ts`（`readSseData`）+ `lib/api/chat.ts`（`streamMessage` 拼 URL、发请求、
-JSON.parse 成事件）。不用 AI SDK 后，`useChat` 换成了 `ChatWorkspace` 自己维护的 `messages` 数组。
+| 帧 | 说明 |
+|---|---|
+| `start` / `start-step` | 消息与步骤开始 |
+| `reasoning-start` / `reasoning-delta` / `reasoning-end` | 思考链，同一 `id` 成对 |
+| `text-start` / `text-delta` / `text-end` | 正文，同一 `id` 成对 |
+| `finish-step` | 步骤结束 |
+| `finish` | `finishReason: "stop"`，用量放 `messageMetadata.usage` |
+| `error` | `errorText`，流开始后的异常（此时 HTTP 已是 200） |
+| `[DONE]` | 流终止（非 JSON） |
+
+编排在 `routes/chat.py::_stream`：文本与推理是两条独立序列，同一时刻只开一个块，
+类型切换时先 `end` 旧的再 `start` 新的。service 只产出语义事件
+（`reasoning-delta` / `text-delta` / `done`），不碰协议。
+
+前端直接用 `useChat` + `DefaultChatTransport` 消费，消息模型就是 `UIMessage`。
 
 ## 五、为什么不用 `langchain-vercel-ai-sdk-adapter`
 
@@ -95,14 +111,14 @@ usage: {"inputTokens": 0, "outputTokens": 0}
 
 1. **思考链被丢弃**。README 自己写着 "Thought block filtering — Skips thinking blocks,
    only emitting text content"。实测模型这一轮确实产出了 reasoning，但输出里一个 reasoning
-   事件都没有 —— 前端的 `Trace` / `ReasoningLine` 会变成死代码。
+   帧都没有 —— 前端的 `Trace` / `ReasoningLine` 会变成死代码。
 2. **usage 恒为 0**。它不读 `usage_metadata`，而项目判断「联网是否生效」靠的就是
    `prompt_tokens`（见 `docs/ai-model-rules.md` 第三节），这条诊断能力直接没了。
 3. **协议是 AI SDK 5.0**，且只有文本通道；项目是 `ai@7`，图片/附件 part 也没有。
 
-**但保留切换路径**：前端 `ai` / `@ai-sdk/react` 依赖没删，服务端的 SSE 编码集中在
-`routes/chat.py::_stream` 一个函数里。等这个包（或官方方案）支持 reasoning + usage 后，
-换成它的 `to_ui_message_stream` 并把前端换成 `useChat`，业务组件不用动。
+**结论：不需要它。** 协议（[ai-sdk.dev/docs/ai-sdk-ui/stream-protocol](https://ai-sdk.dev/docs/ai-sdk-ui/stream-protocol)）
+是公开的，`routes/chat.py::_stream` 自己拼帧就能满足 `useChat`，还顺带把 reasoning 与 usage
+都带上了——这是本文件第四节的做法。
 
 ## 六、契约（全部已实现）
 
@@ -147,6 +163,6 @@ usage: {"inputTokens": 0, "outputTokens": 0}
 ## 九、下一步
 
 1. 前端联调（真机跑一遍：首条消息、带图、切换会话、批量删除）
-2. 流式途中「用户中断」的 UI（现在只在卸载/切会话时 abort）
+2. 流式途中「用户停止」按钮（`useChat` 已提供 `stop()`，接一个 UI 即可）
 3. `model-max-limit` 调用次数上限（如果需要）
-4. 若 adapter 成熟，评估切回 AI SDK 协议
+4. 若将来要加工具调用，按同一协议补 `tool-*` 帧即可

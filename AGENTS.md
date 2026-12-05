@@ -20,7 +20,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 后端 **Python + FastAPI**，独立进程跑在 `127.0.0.1:8000`，代码在 `backend/`；浏览器直连，跨域由 FastAPI 的 CORSMiddleware 放行。
 - AI 层用 **LangChain Python**（`create_agent` + `ChatDeepSeek`）接 DeepSeek，走阿里百炼 OpenAI 兼容端点；会话记忆用 **LangGraph `AsyncSqliteSaver`**（`data/checkpoints.sqlite`），按 `thread_id` 隔离。
 - 图片上传走**阿里云 OSS Python SDK v2**（`alibabacloud-oss-v2`）。
-- 前端**不再用 AI SDK 的 `useChat`**：流式协议是自定义 SSE（见第四节），封在 `lib/api/` 里。`ai` 依赖暂留，等适配器成熟再评估切回。
+- 前端用 **AI SDK 的 `useChat`**：流式协议是标准的 UI Message Stream，后端 `routes/chat.py::_stream` 自己拼帧输出（见第四节）。
 
 > **分支约定**：当前分支 `feat/fastapi-backend` 是对 master 上 Hono（TypeScript）后端的替代实验。
 > 两个分支互不打扰、永不合并。master 的 `server/api/` 与本文档不再是同一套实现，别混着看。
@@ -91,9 +91,9 @@ docs/                       # 项目笔记与约定（索引见第五节）
 2. **TS 类型是手写的**：响应类型（`SessionItem` / `HistoryMessage`）定义在 `lib/api/chat.ts`，
    与 `backend/app/api/schemas/chat.py` 一一对应，**改一侧必须同步另一侧**；
    `features/chat/types.ts` 只 re-export 响应类型并保留渲染模型（`ChatMessage` / `ChatPart`）。
-3. **流式端点不走 `apiFetch`**：`api.chat.streamMessage()` 内部用 fetch + `getReader()`
-   （协议解析在 `lib/api/sse.ts`）。请求体 `{text, images[], thinking, search}`，
-   **不是** AI SDK 的 UIMessage 数组。事件类型：`reasoning-delta` / `text-delta` / `done` / `error`。
+3. **流式端点不走 `apiFetch`**：它由 `DefaultChatTransport` 直接请求 `apiUrl(...)`，
+   客户端解析交给 `useChat`。请求体是 `useChat` 的标准结构 `{messages: UIMessage[], thinking, search}`，
+   后端只取最后一条 user 消息。响应必须带 `x-vercel-ai-ui-message-stream: v1`。
 4. **CORS 必须显式列 origin**：`CORS_ORIGINS`（逗号分隔，默认 `localhost:3000` / `127.0.0.1:3000`），
    不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
 5. **错误响应形状**：统一 `{"detail": "...", "code": "..."}`，`detail` 恒为可展示字符串（422 已被压平），
@@ -104,7 +104,7 @@ docs/                       # 项目笔记与约定（索引见第五节）
 | 要改什么 | 先读 |
 |---|---|
 | 后端目录结构、启动、契约同步 | `backend/README.md`、`docs/fastapi-backend.md` |
-| 前后端契约与迁移进度对照 | `docs/fastapi-backend.md`（含 SSE 协议、adapter 实测结论） |
+| 前后端契约与迁移进度对照 | `docs/fastapi-backend.md`（含 UI Message Stream 协议、adapter 实测结论） |
 | AI 域设计（agent 怎么搭） | `docs/ai-architecture.md`（**Hono/TS 时期记录，代码已删，结构思路参考**） |
 | 会话契约（UIMessage、thread_id、thinking/search） | `docs/ai-chat-contract.md`（**「不要发全量 messages」仍然有效**） |
 | 模型 / 端点 / 联网 / 思考 | `ROLE.md` 第二节 + `docs/ai-model-rules.md`（**规则仍然有效**） |

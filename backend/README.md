@@ -94,9 +94,9 @@ backend/
 
 见仓库根 `docs/fastapi-backend.md` 第四节。要点：
 
-- 请求体 `{text, images[], thinking, search}`
-- 响应 `text/event-stream`，帧类型 `reasoning-delta` / `text-delta` / `done` / `error`
-- 流开始后 HTTP 已是 200，错误只能以 `error` 事件下发
+- 请求体是 `useChat` 的标准结构 `{messages: UIMessage[], thinking, search}`
+- 响应必须带 `x-vercel-ai-ui-message-stream: v1`，帧为 `start` / `reasoning-*` / `text-*` / `finish` / `[DONE]`
+- 流开始后 HTTP 已是 200，错误只能以 `error` 帧下发
 
 ## 前后端契约
 
