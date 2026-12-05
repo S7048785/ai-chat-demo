@@ -20,7 +20,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 后端 **Python + FastAPI**，独立进程跑在 `127.0.0.1:8000`，代码在 `backend/`；浏览器直连，跨域由 FastAPI 的 CORSMiddleware 放行。
 - AI 层用 **LangChain Python**（`create_agent` + `ChatDeepSeek`）接 DeepSeek，走阿里百炼 OpenAI 兼容端点；会话记忆用 **LangGraph `AsyncSqliteSaver`**（`data/checkpoints.sqlite`），按 `thread_id` 隔离。
 - 图片上传走**阿里云 OSS Python SDK v2**（`alibabacloud-oss-v2`）。
-- 前端用 **AI SDK 的 `useChat`**：流式协议是标准的 UI Message Stream，后端 `routes/chat.py::_stream` 自己拼帧输出（见第四节）。
+- 前端用 **AI SDK 的 `useChat`**：流式协议是标准的 UI Message Stream，后端 `app/ai/stream.py` 自己拼帧输出（见第四节）。
 
 > **分支约定**：当前分支 `feat/fastapi-backend` 是对 master 上 Hono（TypeScript）后端的替代实验。
 > 两个分支互不打扰、永不合并。master 的 `server/api/` 与本文档不再是同一套实现，别混着看。

@@ -63,7 +63,9 @@ backend/
 3. 校验统一用 Pydantic（`schemas/`），不要手写 if 判断参数。
 4. 异常统一抛 `AppError`，响应形状由 `exceptions.py` 保证一致。
 5. 配置统一读 `app.core.config.settings`，业务代码里不出现 `os.environ`。
-6. **SSE 帧的编码只在 `routes/chat.py`**：service 产出事件字典，路由层负责 `data: {json}\n\n`。
+6. **SSE 帧的编码只在 `app/ai/stream.py`**：service 产出事件字典，编码器负责
+   `data: {json}\n\n` 与 AI SDK 的帧编排。`ai/stream.py` 不 import services（否则双向依赖），
+   由路由层把 `ChatService.stream_chat(...)` 的事件流接进来。
    这样换协议（比如将来切回 AI SDK）只改一处。
 
 ## 数据

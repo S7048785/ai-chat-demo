@@ -36,7 +36,7 @@
    需要裸 URL 的极少数场景才用 `apiUrl()`（来自 `lib/api/client.ts`）。
 3. **流式端点不能用 `apiFetch`**：它会读完整响应体，破坏流式协议。它由
    `DefaultChatTransport` 直接请求，解析交给 `useChat`；后端必须按 AI SDK UI Message Stream
-   协议输出（帧编排只在 `routes/chat.py::_stream`）。
+   协议输出（帧编排只在 `app/ai/stream.py`，路由层只负责调编码器 + 补响应头）。
 4. **CORS 必须显式列 origin**（`CORS_ORIGINS`），不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
 5. **SSE 帧编码只写在 `app/api/routes/chat.py`**：service 只产出事件字典
    （`reasoning-delta` / `text-delta` / `done` / `error`），不要在其他层拼 `data: ...` 字符串。

@@ -89,7 +89,7 @@ OSS 图片上传。流式对话由前端 `useChat` 消费，后端按 **AI SDK U
 | `error` | `errorText`，流开始后的异常（此时 HTTP 已是 200） |
 | `[DONE]` | 流终止（非 JSON） |
 
-编排在 `routes/chat.py::_stream`：文本与推理是两条独立序列，同一时刻只开一个块，
+编排在 `app/ai/stream.py::encode_ui_message_stream`：文本与推理是两条独立序列，同一时刻只开一个块，
 类型切换时先 `end` 旧的再 `start` 新的。service 只产出语义事件
 （`reasoning-delta` / `text-delta` / `done`），不碰协议。
 
@@ -117,7 +117,7 @@ usage: {"inputTokens": 0, "outputTokens": 0}
 3. **协议是 AI SDK 5.0**，且只有文本通道；项目是 `ai@7`，图片/附件 part 也没有。
 
 **结论：不需要它。** 协议（[ai-sdk.dev/docs/ai-sdk-ui/stream-protocol](https://ai-sdk.dev/docs/ai-sdk-ui/stream-protocol)）
-是公开的，`routes/chat.py::_stream` 自己拼帧就能满足 `useChat`，还顺带把 reasoning 与 usage
+是公开的，`app/ai/stream.py` 自己拼帧就能满足 `useChat`，还顺带把 reasoning 与 usage
 都带上了——这是本文件第四节的做法。
 
 ## 六、契约（全部已实现）
