@@ -65,10 +65,10 @@ class OssService:
             access_key_id=settings.oss_access_key_id,
             access_key_secret=settings.oss_access_key_secret,
         )
-        cfg.region = settings.oss_region
+        cfg.region = settings.oss_region_id
         if settings.oss_endpoint:
-            # .env 里的 OSS_ENDPOINT 是裸域名（oss-cn-beijing.aliyuncs.com），sdk 自己拼 scheme
-            cfg.endpoint = settings.oss_endpoint
+            # endpoint 要带 https://，SDK v2 会按 URL 解析；裸域名会推出错误的 signing region
+            cfg.endpoint = settings.oss_endpoint_url
 
         cls._client = oss.Client(cfg)
         return cls._client
@@ -95,6 +95,6 @@ class OssService:
 
     @classmethod
     def public_url(cls, key: str) -> str:
-        endpoint = (settings.oss_endpoint or f"oss-{settings.oss_region}.aliyuncs.com").strip()
+        endpoint = (settings.oss_endpoint or f"oss-{settings.oss_region_id}.aliyuncs.com").strip()
         endpoint = endpoint.removeprefix("https://").removeprefix("http://").rstrip("/")
         return f"https://{settings.oss_bucket}.{endpoint}/{key}"

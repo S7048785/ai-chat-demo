@@ -76,6 +76,20 @@ backend/
 两个文件都被 `.gitignore` 的 `/data/` 忽略。分开的原因：避免两个独立连接并发写同一文件触发
 `SQLITE_BUSY`。Python 的 saver 与 TS 版 checkpoint 格式互通，旧会话能直接读。
 
+## OSS 配置
+
+`OSS_REGION` 必须是**区域 ID**（`cn-beijing`）。从阿里云控制台复制的 `oss-cn-beijing`
+是 endpoint 的前缀，不是 region：TS 的 `ali-oss` 能识别，Python v2 SDK 会返回
+
+```
+400 InvalidArgument: Invalid signing region in Authorization header
+```
+
+`app/core/config.py` 的 `oss_region_id` / `oss_endpoint_url` 会把 `oss-cn-beijing`、
+`cn-beijing`、带不带 `https://` 的 endpoint 都归一化，所以 `.env` 不用改。
+另：v2 SDK 的 `put_object` 只返回 status/etag，**不返回 url**，公网地址由 `OssService.public_url` 按
+`https://{bucket}.{endpoint}/{key}` 拼（默认 bucket 公共读）。
+
 ## 流式协议
 
 见仓库根 `docs/fastapi-backend.md` 第四节。要点：

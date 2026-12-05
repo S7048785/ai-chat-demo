@@ -30,3 +30,8 @@ def setup_logging(level: str | None = None) -> None:
 
     # access log 保留 uvicorn 的行为，只是统一级别
     logging.getLogger("uvicorn.access").setLevel(log_level)
+
+    # 这些库的 DEBUG 会把每条 SQL、每个 HTTP 请求都打出来（一次对话能刷几十 KB），
+    # 开发时完全盖住应用自己的日志，所以固定压到 WARNING
+    for noisy in ("aiosqlite", "urllib3", "httpcore", "httpx", "alibabacloud_oss_v2"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)

@@ -53,6 +53,26 @@ class Settings(BaseSettings):
         return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     @property
+    def oss_region_id(self) -> str:
+        """归一化成 OSS 真正的 region ID（V4 签名用）。
+
+        `.env` 里常写成 `oss-cn-beijing`（阿里云控制台的 endpoint 前缀）或完整域名，
+        TS 的 ali-oss 能吃，Python v2 SDK 不能——它要求签名里的 region 是 `cn-beijing`，
+        否则报 `Invalid signing region in Authorization header`。
+        """
+        raw = (self.oss_region or "").strip()
+        raw = raw.removeprefix("https://").removeprefix("http://").strip("/")
+        head = raw.split(".")[0]  # oss-cn-beijing.aliyuncs.com -> oss-cn-beijing
+        return head[len("oss-") :] if head.startswith("oss-") else head
+
+    @property
+    def oss_endpoint_url(self) -> str:
+        """带 scheme 的 endpoint。SDK v2 按 URL 解析，裸域名会解析出错误的 region。"""
+        raw = (self.oss_endpoint or f"oss-{self.oss_region_id}.aliyuncs.com").strip()
+        raw = raw.removeprefix("https://").removeprefix("http://").strip("/")
+        return f"https://{raw}"
+
+    @property
     def is_dev(self) -> bool:
         return self.environment.lower() in {"dev", "development", "local"}
 
