@@ -1,3 +1,7 @@
+> ⚠️ 历史文档（Hono/TS 时期）：文中 `server/api/...` 代码已在本分支删除，文件路径与 Hono 用法请忽略。
+
+> 仍然有效的部分：会话契约、模型/联网规则、踩坑结论。新栈结构与迁移进度见 `docs/fastapi-backend.md`。
+
 # DeepSeek 会话 ID（threadId）生成方案笔记
 
 > 来源：DeepSeek 开源前端 `chat-demo`。

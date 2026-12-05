@@ -1,3 +1,7 @@
+> ⚠️ 历史文档（Hono/TS 时期）：文中 `server/api/...` 代码已在本分支删除，文件路径与 Hono 用法请忽略。
+
+> 仍然有效的部分：会话契约、模型/联网规则、踩坑结论。新栈结构与迁移进度见 `docs/fastapi-backend.md`。
+
 # 为什么用 AI SDK，而不是 `@langchain/react`
 
 > 2026-11-26 试做过、跑通后回滚（分支 `refactor/langchain-react` 未提交即删除，master 停在 `78256a2`）。记结论，免得再来一遍。

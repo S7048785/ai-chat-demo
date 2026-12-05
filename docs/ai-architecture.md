@@ -1,3 +1,7 @@
+> ⚠️ 历史文档（Hono/TS 时期）：文中 `server/api/...` 代码已在本分支删除，文件路径与 Hono 用法请忽略。
+
+> 仍然有效的部分：会话契约、模型/联网规则、踩坑结论。新栈结构与迁移进度见 `docs/fastapi-backend.md`。
+
 # AI 域代码分布与 agent 组装
 
 > `server/api/ai/` 放「agent 怎么搭、记忆怎么存」；`server/api/services/ai.ts` 放「agent 怎么被调用」。

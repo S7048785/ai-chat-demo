@@ -14,111 +14,144 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## 一、这是什么项目
 
-一个 Next.js（App Router）+ Hono + LangChain 的 AI 聊天 demo。核心能力：
+一个前后端分离的 AI 聊天 demo：
 
-- 前端用 **AI SDK（`ai` + `@ai-sdk/react`）** 做流式对话，页面在 `app/chat/page.tsx`。
-- 后端用 **Hono**（挂在 Next.js catch-all 路由上）提供 `/api/*` 接口。
-- AI 层用 **LangChain agent**（`createAgent` + `initChatModel`）接 DeepSeek，走阿里百炼的 OpenAI 兼容端点；agent 的组装在 `server/api/ai/agent.ts`。
-- 短期记忆用 **`SqliteSaver`**（LangGraph checkpointer，落 `data/checkpoints.sqlite`），按 `thread_id` 隔离会话。
-- 图片上传走**阿里云 OSS**。
+- 前端 **Next.js（App Router）**，用 **AI SDK（`ai` + `@ai-sdk/react`）** 做流式对话，页面在 `app/chat/`。
+- 后端 **Python + FastAPI**，独立进程跑在 `127.0.0.1:8000`，代码在 `backend/`；浏览器直连，跨域由 FastAPI 的 CORSMiddleware 放行。
+- AI 层（LangChain agent 接 DeepSeek，走阿里百炼 OpenAI 兼容端点）、会话记忆、OSS 图片上传**尚未在 Python 侧重写**，`backend/app/ai/` 只预留了目录。
+
+> **分支约定**：当前分支 `feat/fastapi-backend` 是对 master 上 Hono（TypeScript）后端的替代实验。
+> 两个分支互不打扰、永不合并。master 的 `server/api/` 与本文档不再是同一套实现，别混着看。
 
 ## 二、技术栈速查
 
 | 类别 | 选型 | 版本 |
 |---|---|---|
-| 框架 | Next.js（App Router） | 16.4.6（有 breaking change，见下） |
-| 运行时/包管理 | Node.js + pnpm（pnpm-lock.yaml，脚本用 `pnpm`） | node 22 / pnpm |
-| TypeScript | tsc（`tsconfig.json`，strict 模式） | 7.0.2 |
-| 后端 | Hono + `@hono/vercel` + `@hono/zod-validator` | ^4 / ^1 |
-| AI | `ai`（Vercel AI SDK）+ LangChain | ai@7 / langchain@1.6 |
-| 校验 | zod（前端 + 后端 schema 统一） | ^4 |
-| UI | shadcn/ui（base-luma style，Base UI 底层）+ Tailwind v4 | — |
-| 样式工具 | `cn`（`cn` 包，非 clsx+tailwind-merge 手写） | ^0.5 |
-| Markdown | `streamdown`（流式渲染，drop-in 替代 react-markdown） | ^2.8 |
+| 前端框架 | Next.js（App Router） | 16.4.6（有 breaking change，见第八节） |
+| 前端包管理 | Node.js + pnpm | node 22 / pnpm 11 |
+| 前端语言 | TypeScript（strict） | 7.0.2 |
+| 后端框架 | FastAPI（Python 3.13） | ^0.118 |
+| 后端包管理 | **uv**（`backend/pyproject.toml` + `uv.lock`） | 0.13.x |
+| 后端校验 | Pydantic v2 + pydantic-settings | ^2.11 |
+| 后端风格/测试 | ruff + pytest | — |
+| 前端 AI | AI SDK `ai` + `@ai-sdk/react`（仅前端） | ai@7 |
+| 前端校验 | zod | ^4 |
+| UI | shadcn/ui（base-luma，Base UI 底层）+ Tailwind v4 | — |
+| Markdown | `streamdown`（流式渲染） | ^2.8 |
 
 ## 三、架构与分层约定
 
 ### 目录职责
 
 ```
-app/                        # Next.js 页面与路由
-  api/[[...route]]/route.ts # catch-all：兜住所有 /api/*，转交 Hono
-  chat/page.tsx             # AI 聊天 demo（"use client"）
-server/api/                 # 后端（Hono 应用，只在服务端运行）
-  index.ts                  # 组装层：链式 basePath("/api") + route() 挂载，导出 app + AppType
-  routes/                   # 路由层：接请求 → 校验 → 调 service → 返回
-  schemas/                  # zod schema + 推导出的类型
-  services/                 # 业务层：纯业务，不碰 Hono Context（ai 对话 facade / oss 上传 / session-store 会话清单）
-  ai/                       # AI agent 域：agent 怎么搭、记忆怎么存
-    agent.ts                #   agent 组装：模型端点 + middleware 链 + checkpointer，惰性单例
-    checkpointer.ts         #   SqliteSaver 单例（会话记忆落 data/checkpoints.sqlite）
-    middleware/             #   agent middleware：思考/联网开关、调用次数上限
-    prompts/                #   system prompt 等提示词
-components/ui/              # shadcn/ui 组件（base-luma，用 `pnpm exec shadcn add` 生成；drawer 来自 basecn）
-features/chat/              # 聊天域，按职责分目录：
-  components/               #   UI：chat-workspace / chat-input / message-list / sidebar / 批量抽屉 / reasoning-line
-  stores/                   #   zustand 状态：sessions-store（会话清单）/ pending-draft-store（未发送草稿）
-  types.ts                  #   从 RPC 客户端推导的响应类型（SessionItem / HistoryMessage）
-lib/                        # 全局工具：api-client（Hono RPC 单例 hc<AppType>）、utils（再导出 cn）
-docs/                       # 项目笔记与约定（索引见第四节，改 AI 相关代码前先读对应文档）
-scripts/                    # 一次性脚本（pnpm dlx tsx 或 node --env-file=.env 跑）
+app/                        # Next.js 页面与路由（已无 api 路由，/api 不再由 Next 承担）
+  chat/page.tsx             # 聊天入口（"use client"）
+  chat/[threadId]/page.tsx  # 具体会话
+backend/                    # Python 后端（独立进程）
+  pyproject.toml            # 依赖 + ruff/pytest 配置
+  app/
+    main.py                 # 应用工厂：日志 → CORS → 异常处理 → 挂载路由
+    exceptions.py           # AppError + 统一错误响应（detail / code）
+    core/                   # config（pydantic-settings）、logging
+    api/
+      router.py             # 只做 include_router
+      deps.py               # 依赖注入（业务开发后才有内容）
+      routes/               # 一个模块 = 一个 APIRouter = 一组端点
+      schemas/              # Pydantic 请求/响应模型（chat.py 是前后端契约）
+    services/               # 业务层：不碰 Request/Response
+    ai/                     # AI 域预留：agent / checkpointer / middleware / prompts
+  tests/                    # pytest
+components/ui/              # shadcn/ui 组件（`pnpm exec shadcn add` 生成；drawer 来自 basecn）
+features/chat/              # 聊天域
+  components/               #   UI：chat-workspace / chat-input / message-list / sidebar / 批量抽屉
+  stores/                   #   zustand：sessions-store / pending-draft-store / model-options-store
+  types.ts                  #   手写响应类型，与 backend/app/api/schemas/chat.py 对齐
+lib/                        # 全局工具：api-client（apiFetch / apiUrl / API_BASE_URL）、utils（cn）
+docs/                       # 项目笔记与约定（索引见第五节）
 ```
 
 ### 分层硬规则
 
-强制的分层约束（组装层只做组装、路由不写业务、service 不碰 Context、校验统一 zod、路由链式写以保住 RPC 类型）已搬到 **`ROLE.md` 第一节**，动手前先读。
+强制的约束（路由不写业务、service 不碰 Request、校验统一 Pydantic、配置只从 settings 读、错误统一抛 AppError）
+已搬到 **`ROLE.md` 第一节**，动手前先读。
 
-## 四、AI 对话：改之前先读哪一篇
+## 四、前后端契约（最容易出错的地方）
 
-这一节只放索引。具体设计、契约与踩坑都在 `docs/` 下，按要改的地方挑一篇读，别凭记忆改。
+1. **前端不经过 Next 转发**：`lib/api-client.ts` 里 `API_BASE_URL` 默认 `http://127.0.0.1:8000`，
+   可用 `NEXT_PUBLIC_API_BASE_URL` 覆盖。所有请求走 `apiFetch()` 或 `apiUrl()`，不要在组件里硬编码地址。
+2. **TS 类型是手写的**：`features/chat/types.ts` 与 `backend/app/api/schemas/chat.py` 一一对应，
+   **改一侧必须同步另一侧**（Hono 时期的 RPC 自动推导已经不存在了）。
+3. **流式端点不走 `apiFetch`**：`/api/ai/chat-stream/*` 是 SSE，用 `apiUrl()` 拼绝对地址交给
+   `DefaultChatTransport`；`apiFetch` 会读完整响应体，破坏流式协议。
+4. **CORS 必须显式列 origin**：`CORS_ORIGINS`（逗号分隔，默认 `localhost:3000` / `127.0.0.1:3000`），
+   不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
+5. **错误响应形状**：统一 `{"detail": "...", "code": "..."}`，`detail` 恒为可展示字符串（422 已被压平），
+   前端 `ApiError` 直接读 `detail`。
+
+## 五、改哪里先读哪篇
 
 | 要改什么 | 先读 |
 |---|---|
-| AI 域代码放哪、`AgentFactory` 怎么组装 | `docs/ai-architecture.md` |
-| 会话契约（UIMessage、thread_id、thinking/search） | `docs/ai-chat-contract.md`（**含「不要发全量 messages」这条硬约束**） |
-| agent middleware（思考/联网开关、调用次数上限） | `docs/ai-middleware.md` |
-| 会话记忆（checkpointer） | `docs/ai-memory.md` |
-| 图片上传（多模态） | `docs/ai-images.md` |
-| 模型 / 端点 / 联网 / 思考 | `ROLE.md` 第二节 + `docs/ai-model-rules.md` |
-| 思考链渲染（前端折叠块） | `docs/ai-reasoning.md` |
+| 后端目录结构、启动、契约同步 | `backend/README.md`、`docs/fastapi-backend.md` |
+| 前后端契约与迁移进度对照 | `docs/fastapi-backend.md` |
+| AI 域设计（agent 怎么搭） | `docs/ai-architecture.md`（**Hono/TS 时期记录，代码已删，结构思路参考**） |
+| 会话契约（UIMessage、thread_id、thinking/search） | `docs/ai-chat-contract.md`（**「不要发全量 messages」仍然有效**） |
+| 模型 / 端点 / 联网 / 思考 | `ROLE.md` 第二节 + `docs/ai-model-rules.md`（**规则仍然有效**） |
+| agent middleware / 会话记忆 / 图片上传 | `docs/ai-middleware.md`、`docs/ai-memory.md`、`docs/ai-images.md`（历史实现） |
+| 思考链渲染（前端折叠块） | `docs/ai-reasoning.md`（**前端部分仍然有效**） |
 
-## 五、环境变量（.env）
+## 六、环境变量（.env，两边共用）
 
-- `DASHSCOPE_API_KEY` — 阿里百炼 key（AI 对话）。
-- `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_REGION` / `OSS_BUCKET` / `OSS_ENDPOINT` — 阿里云 OSS 上传。
+- `NEXT_PUBLIC_API_BASE_URL` — 前端请求的 Python 后端地址，默认 `http://127.0.0.1:8000`。
+- `ENVIRONMENT` — `dev` 时开放 `/docs`、`/openapi.json`，日志 DEBUG。
+- `CORS_ORIGINS` — 允许跨域的前端 origin，逗号分隔。
+- `DASHSCOPE_API_KEY` — 阿里百炼 key（AI 对话，业务未开发）。
+- `OSS_ACCESS_KEY_ID` / `OSS_ACCESS_KEY_SECRET` / `OSS_REGION` / `OSS_BUCKET` / `OSS_ENDPOINT` — 阿里云 OSS（业务未开发）。
 
-## 六、Next.js 16 的坑（本项目已踩过）
+对照见 `.env.example`；`.env` 本身不入库。
 
-- **`next.config.ts` 里设了 `serverExternalPackages: ["langchain", "@langchain/deepseek", "@langchain/core"]`**。这是为了绕开 Turbopack 打包 `initChatModel` 内部动态 `import(config.package)` 报的 `Cannot find module as expression is too dynamic`。**不要删这些项**，否则 `pnpm run dev` / `build` 会挂；新增 provider 包时也要同步加进来。
-- 本版本 Next.js 有 breaking change，写代码前先读 `node_modules/next/dist/docs/` 里对应指南，别照搬老版本记忆。
-
-## 七、常用命令
+## 七、两个进程怎么起
 
 ```bash
-pnpm dev           # 启动开发服务器
-pnpm build         # 生产构建
-pnpm lint          # oxlint（配置见 .oxlintrc.json）
-pnpm typecheck     # 类型检查（tsc --noEmit）
-pnpm test          # 跑一遍测试（vitest run）
-pnpm test:watch    # 测试 watch 模式
+# 终端 1：前端（仓库根）
+pnpm dev            # http://localhost:3000
 
-node --env-file=.env scripts/test-thinking.ts          # enable_thinking 的 A/B 实测（看原始请求 body 与 reasoning_content）
-node --env-file=.env scripts/test-model-options.ts     # 验 search/thinking 开关是否真进了请求体
-node --env-file=.env scripts/thinking-middleware.ts    # middleware 按 context 改思考能力的原型
-pnpm exec shadcn add button              # 新增 shadcn 组件（用本地已装的 shadcn 版本）
-pnpm exec shadcn apply luma              # 切组件风格（preset 名不带 base- 前缀，写 base-luma 会报错）
-pnpm exec shadcn add https://basecn.dev/r/drawer-base.json   # 装 basecn 的 drawer（覆盖 components/ui/drawer.tsx）
-pnpm exec vitest run server/api/ai/middleware/model-max-limit.test.ts   # 只跑某个测试文件
+# 终端 2：后端（backend/ 下）
+uv sync
+uv run uvicorn app.main:app --reload --port 8000
 ```
 
-> `scripts/` 下的脚本会真打模型、烧 token，跑之前确认 `.env` 有 `DASHSCOPE_API_KEY`。
+uv 不在 PATH 时用完整路径（本机：`D:\XueXi\uv\uv.exe`）。
+后端起来后先打 `http://127.0.0.1:8000/api/health`，前端 `/api` 请求失败时先确认这个。
 
-## 八、代码风格约定
+## 八、Next.js 16 的坑（本项目已踩过）
 
-- 用 **oxlint**（配置见 `.oxlintrc.json`，替代原 ESLint）。改完跑 `pnpm lint`。
-- **测试用 Vitest**（配置见 `vitest.config.ts`）：jsdom 环境 + `@vitejs/plugin-react` + `@/*` 别名；测试文件命名 `*.test.ts(x)`，用 `@testing-library/react` 渲染组件。
-  - **测试文件不进版本库**：`.gitignore` 里有 `*.test.ts(x)` / `*.spec.ts(x)`，本地跑、不提交。改完代码自己跑一遍。
-  - 测后端 agent / middleware 的用例，文件头要加 `// @vitest-environment node`（jsdom 里跑 langgraph 不便）。
-  - **vitest 不加载 `.env`**（Next.js 会）。用例里要构建真模型，先手动 `process.loadEnvFile(".env")`，否则报 `Deepseek API key not found`。
-- 路径别名 `@/*` 指向项目根（见 `tsconfig.json` 的 `paths`）。
-- 表单/接口校验统一 zod，避免手写冗余判断。
+- **本分支已移除 `serverExternalPackages`**：后端迁到 Python 后，Next 进程里不再跑 LangChain，
+  原先为绕开 Turbopack 动态 `import(config.package)` 报错而设的项已删除。**不要照 master 的记忆加回来**。
+- 本版本 Next.js 有 breaking change，写代码前先读 `node_modules/next/dist/docs/` 里对应指南，别照搬老版本记忆。
+
+## 九、常用命令
+
+```bash
+# 前端
+pnpm dev / pnpm build / pnpm lint / pnpm typecheck / pnpm test
+pnpm exec shadcn add button              # 新增 shadcn 组件
+pnpm exec shadcn apply luma              # 切组件风格（preset 名不带 base- 前缀）
+
+# 后端（backend/ 下，uv 不在 PATH 时换成完整路径）
+uv sync
+uv run uvicorn app.main:app --reload --port 8000
+uv run ruff check .
+uv run ruff format .
+uv run pytest -q
+```
+
+## 十、代码风格约定
+
+- **前端用 oxlint**（`.oxlintrc.json`），改完跑 `pnpm lint`；类型检查 `pnpm typecheck`。
+- **前端测试用 Vitest**：测试文件 `*.test.ts(x)` 不进版本库（`.gitignore`），本地跑。
+- **后端用 ruff**（配置在 `pyproject.toml`，line-length 100，select E/F/I/UP/B/SIM），改完跑 `uv run ruff check .`。
+- **后端测试用 pytest**，用例在 `backend/tests/`，跑 `uv run pytest -q`。
+- **后端类型注解写全**（`mypy app` 目前不强制卡门禁，但新代码要能过）。
+- 路径别名 `@/*` 指向仓库根（`tsconfig.json` 的 `paths`）。
+- 前端表单/接口校验统一 zod，后端统一 Pydantic，避免手写冗余判断。

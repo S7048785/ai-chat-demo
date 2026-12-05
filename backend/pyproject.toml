@@ -1,0 +1,42 @@
+[project]
+name = "ai-chat-backend"
+version = "0.1.0"
+description = "AI 聊天 demo 的 Python 后端（FastAPI）"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.118",
+    "uvicorn[standard]>=0.37",
+    "pydantic>=2.11",
+    "pydantic-settings>=2.10",
+    "python-multipart>=0.0.20",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4",
+    "httpx>=0.28",
+    "ruff>=0.14",
+    "mypy>=1.18",
+]
+
+# 不声明 [build-system]：这是一个应用而不是库，uv sync 只装依赖，
+# 源码直接以 backend/ 为根被 import（app.main:app），不做 wheel 安装。
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+# 项目根即 pyproject 所在目录：`app` 被识别为 first-party，第三方包排在其前面
+src = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

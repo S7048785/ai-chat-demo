@@ -1,3 +1,7 @@
+> ⚠️ 历史文档（Hono/TS 时期）：文中 `server/api/...` 代码已在本分支删除，文件路径与 Hono 用法请忽略。
+
+> 仍然有效的部分：会话契约、模型/联网规则、踩坑结论。新栈结构与迁移进度见 `docs/fastapi-backend.md`。
+
 # agent middleware
 
 > 两个 middleware 都在 `server/api/ai/middleware/`，由 `agent.ts` 的 `createAgent({ middleware: [...] })` 挂载，

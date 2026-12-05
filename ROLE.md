@@ -2,25 +2,45 @@
 
 只放**强制性约束**：违反就会坏、会返工、或者会静默失效的规则。
 
-- 背景、架构、契约解释 → `AGENTS.md`
+- 背景、架构、目录解释 → `AGENTS.md`、`backend/README.md`
 - 踩坑过程与实测数据 → `docs/`
 
 动手前先过一遍本文件。
 
 ---
 
-## 一、分层硬规则
+## 一、分层硬规则（Python 后端）
 
-1. **`server/api/index.ts` 只做组装**：`basePath("/api")` 在这里统一加，子路由里不要重复写 `/api` 前缀。新路由通过 `.route("/xx", xxRoutes)` 挂载。
-2. **路由层不写业务逻辑**：`routes/` 只负责接请求、`zValidator` 校验、调 service、返回。
-3. **业务逻辑放 `services/`**：不 import Hono 的 Context，只依赖 schema 推导出的类型（如 `ChatRequest`）。
-   **AI 域怎么切**：`services/ai.ts` 仍是对外业务 facade（chat / streamChat / 历史读写），业务方法不要搬走；
-   agent 的组装与基础设施放 `server/api/ai/`（`agent.ts` 管模型 + middleware + checkpointer，另有 `middleware/`、`prompts/`）。
-   细节与踩坑见 `docs/ai-architecture.md`，其余 AI 主题的文档索引在 `AGENTS.md` 第四节。
-4. **Service 用 `abstract class` 作静态方法容器**：`abstract` 表示禁止实例化，方法全 `static`，单例用 `private static` 字段惰性创建。
-5. **校验统一用 zod**：schema 放 `schemas/`，独立成文件方便复用；类型用 `z.infer<typeof schema>` 推导，不要手写接口。
-6. **路由必须链式写**（Hono RPC 类型推导的前提）：`get/post/route` 的返回值携带合并后的 Schema，分步调用（`app.get(...)` 单独一行）会丢弃返回值，导致 `typeof app` 的 Schema 为空、前端 `hc<AppType>` 推导成 `unknown`。`index.ts` 里用 `const routes = new Hono().basePath("/api").get(...).route(...)` 链式，然后 `export const app = routes` + `export type AppType = typeof routes`。详见 `docs/hono-rpc.md`。
+1. **`app/main.py` 只做组装**：日志 → 中间件（CORS）→ 异常处理 → `include_router(api_router, prefix=settings.api_prefix)`。
+   `/api` 前缀在这里统一加，**路由模块内部不要再写 `/api` 前缀**。
+2. **路由层不写业务逻辑**：`app/api/routes/` 只负责接请求、Pydantic 校验、调 service、返回。
+   一个模块 = 一个 `APIRouter` = 一组相关端点，由 `app/api/router.py` 汇总挂载。
+3. **业务逻辑放 `app/services/`**：不得 import `Request` / `Response` / `JSONResponse`，只依赖 `app/api/schemas/` 的模型。
+   AI 域的基础设施（agent 组装、checkpointer、middleware、prompts）放 `app/ai/`，
+   对外业务 facade 仍留在 `services/`，别把业务方法搬进 `ai/`。
+4. **校验统一用 Pydantic**：模型放 `app/api/schemas/`；禁止在路由里手写 `if not xxx: raise ...` 做字段校验。
+   camelCase 入参用 `Field(alias=...)` + `model_config = ConfigDict(populate_by_name=True)` 承接，内部一律 snake_case。
+5. **错误响应只有一种形状**：业务异常抛 `app.exceptions.AppError`（带 status_code / code），
+   校验失败交给 `RequestValidationError` handler，未捕获异常交给全局 handler。
+   **不要在路由里手搓 `JSONResponse` 返回错误**，否则前端拿到的 `detail` 形状会不一致。
+6. **配置只从 `app.core.config.settings` 读**：业务代码里不出现 `os.environ` / `os.getenv`。
+   新配置项加进 `Settings` 并同步更新 `.env.example`。
+7. **类型注解写全**：公共函数、service 方法、路由 handler 的入参与返回值都要标注。
 
-## 二、模型与联网搜索硬规则
+## 二、前后端契约硬规则
 
-> **改模型 / 端点 / 联网配置前，必须先读 `docs/ai-model-rules.md`。** 里面是踩坑后固化下来的强制约定（模型固定 deepseek、联网开关不能丢、判断联网看 `prompt_tokens`、改前先 A/B 实测）。别凭记忆或模型自述下结论，否则会重犯已踩过的坑。
+1. **`features/chat/types.ts` 与 `backend/app/api/schemas/chat.py` 必须同步改**。
+   Hono 时期的 RPC 类型推导已经不存在，只改一侧会静默产出错误数据。
+2. **请求一律走 `lib/api-client.ts`**：JSON 用 `apiFetch()`，需要裸 URL（SSE / multipart）用 `apiUrl()`；
+   禁止在组件里硬编码 `http://127.0.0.1:8000`。
+3. **SSE 端点不能用 `apiFetch`**：它会读完整响应体，破坏流式协议。
+4. **CORS 必须显式列 origin**（`CORS_ORIGINS`），不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
+
+## 三、模型与联网搜索硬规则
+
+> **改模型 / 端点 / 联网配置前，必须先读 `docs/ai-model-rules.md`。** 里面是踩坑后固化下来的强制约定
+> （模型固定 deepseek、联网开关不能丢、判断联网看 `prompt_tokens`、改前先 A/B 实测）。
+> 该文档写于 Hono/TS 时期，**代码路径已失效，但规则本身在 Python 侧同样适用**。
+> 别凭记忆或模型自述下结论，否则会重犯已踩过的坑。
+
+> 当前状态：Python 侧尚未接入模型，`backend/app/ai/` 只是目录预留；接入时按上述规则实现。

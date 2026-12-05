@@ -1,3 +1,7 @@
+> ⚠️ 历史文档（Hono/TS 时期）：文中 `server/api/...` 代码已在本分支删除，文件路径与 Hono 用法请忽略。
+
+> 仍然有效的部分：会话契约、模型/联网规则、踩坑结论。新栈结构与迁移进度见 `docs/fastapi-backend.md`。
+
 # 会话记忆（checkpointer）
 
 > 改会话记忆、HMR 丢历史、或 SQLITE_BUSY 相关问题时读。代码在 `server/api/ai/checkpointer.ts`。
