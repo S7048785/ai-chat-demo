@@ -1,8 +1,7 @@
 "use client"
 
-import type { FileUIPart } from "ai"
+import type { FileUIPart, ReasoningUIPart, UIMessage } from "ai"
 import { useStickyScroll } from "@/hooks/use-sticky-scroll"
-import type { ChatMessage, ReasoningPart } from "../types"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Trace } from "@/components/ui/trace"
@@ -26,7 +25,7 @@ export function MessageList({
   messages,
   isStreaming,
 }: {
-  messages: ChatMessage[]
+  messages: UIMessage[]
   isStreaming: boolean
 }) {
   const { scrollRef, contentRef } = useStickyScroll()
@@ -59,7 +58,7 @@ export function MessageList({
 
           // 思考链 part：模型开了 enable_thinking 时才会出现。
           // 一次回复可能有多段 reasoning，每段在同一个 Trace 里占一行。
-          const reasoning = m.parts.filter((p): p is ReasoningPart => p.type === "reasoning")
+          const reasoning = m.parts.filter((p): p is ReasoningUIPart => p.type === "reasoning")
 
           // 只有「正在生成的最后一条 assistant 消息」才算 animating。
           // 不能把全局 isStreaming 传给所有消息：历史消息内容已固定，却被当成

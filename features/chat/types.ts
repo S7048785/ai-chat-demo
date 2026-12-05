@@ -1,44 +1,11 @@
 /**
- * 聊天域的渲染模型。
+ * 聊天域的共享类型。
  *
- * 分工：
- * - **响应类型**（SessionItem / HistoryMessage）属于 API 层，定义在 `lib/api/chat.ts`，
- *   与后端 `backend/app/api/schemas/chat.py` 一一对应；这里 re-export，组件仍从 `../types` 引入。
- * - **渲染模型**（ChatMessage / ChatPart）只在前端用，后端不返回这个结构。
- *
- * 旧实现用 Hono RPC 的 InferResponseType 自动推导；换成 FastAPI 后只能手写，
- * 改后端 schema 必须同步改 `lib/api/chat.ts`。
+ * 消息模型直接用 AI SDK 的 `UIMessage`（后端输出的是标准 UI Message Stream 协议），
+ * 不再自定义一套 parts 结构；这里只放「后端响应类型」的 re-export 和前端独有的待发送图片模型。
  */
-
-import type { FileUIPart } from "ai"
 
 export type { HistoryMessage, SessionItem } from "@/lib/api"
-
-/**
- * 消息 part。沿用 AI SDK 的 part 形状只为让渲染层（message-list）保持原样，
- * 但**不再由 AI SDK 生成**——现在是 `api.chat.streamMessage()` 逐事件拼出来的。
- */
-export interface TextPart {
-  type: "text"
-  text: string
-}
-
-export interface ReasoningPart {
-  type: "reasoning"
-  text: string
-  /** 缺省 = 还在流；done = 这段思考已结束（组件据此收起折叠块） */
-  state?: "streaming" | "done"
-}
-
-/** 图片等附件：直接复用 AI SDK 的 FileUIPart，字段（mediaType/url/filename）刚好够用 */
-export type ChatPart = TextPart | ReasoningPart | FileUIPart
-
-/** 前端渲染用的消息模型（后端只存历史，不返回这个结构） */
-export interface ChatMessage {
-  id: string
-  role: "user" | "assistant"
-  parts: ChatPart[]
-}
 
 /** 待发送图片的上传状态 */
 export type PendingImageStatus = "uploading" | "ready" | "failed"

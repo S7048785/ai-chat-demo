@@ -2,10 +2,12 @@
  * 聊天域端点。业务代码只调这些具名方法，路径与请求体只在这里出现。
  *
  * 契约与后端 `backend/app/api/schemas/chat.py` 一一对应，改一侧要同步另一侧。
+ *
+ * 注意：流式对话**不在这里**。它走 AI SDK 的 UI Message Stream 协议，
+ * 由 `chat-workspace` 的 `DefaultChatTransport` 直接请求，客户端解析交给 `useChat`。
  */
 
-import { ApiError, apiFetch, apiUrl, readErrorDetail } from "./client"
-import { readSseData } from "./sse"
+import { apiFetch } from "./client"
 
 /** 侧边栏会话列表项 = GET /api/ai/sessions 的 sessions 数组元素 */
 export interface SessionItem {
@@ -23,23 +25,6 @@ export interface HistoryMessage {
   images: string[]
   /** 思考链纯文本，空串表示没有 */
   reasoning: string
-}
-
-/** 流式事件（后端 routes/chat.py 的 SSE 帧） */
-export type ChatStreamEvent =
-  | { type: "reasoning-delta"; delta: string }
-  | { type: "text-delta"; delta: string }
-  | { type: "done"; usage?: Record<string, unknown> | null }
-  | { type: "error"; detail: string }
-
-export interface StreamMessageInput {
-  threadId: string
-  text: string
-  /** 已上传到 OSS 的公网 url */
-  images: string[]
-  thinking: boolean
-  search: boolean
-  signal?: AbortSignal
 }
 
 export const chatApi = {
@@ -66,35 +51,4 @@ export const chatApi = {
       method: "POST",
       body: JSON.stringify({ threadIds }),
     }),
-
-  /**
-   * 发起一轮流式对话，按事件顺序 yield。
-   *
-   * 只发「这一条用户消息」——历史由后端 checkpointer 按 thread_id 维护，
-   * 发全量会让 LangGraph 的 messages reducer 重复累积。
-   *
-   * 非 2xx 抛 ApiError；流开始后的错误由服务端以 `error` 事件下发，调用方自行处理。
-   */
-  async *streamMessage(input: StreamMessageInput): AsyncGenerator<ChatStreamEvent> {
-    const res = await fetch(
-      apiUrl(`/api/ai/chat-stream/${encodeURIComponent(input.threadId)}`),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-        body: JSON.stringify({
-          text: input.text,
-          images: input.images,
-          thinking: input.thinking,
-          search: input.search,
-        }),
-        signal: input.signal,
-      }
-    )
-
-    if (!res.ok) throw new ApiError(res.status, await readErrorDetail(res))
-
-    for await (const payload of readSseData(res)) {
-      yield JSON.parse(payload) as ChatStreamEvent
-    }
-  },
 }
