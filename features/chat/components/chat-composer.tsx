@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef } from "react"
-import type { FileUIPart } from "ai"
+import type { ImageAttachment } from "../types"
 
 import { ChatInput } from "./chat-input"
 import { useImageUpload } from "../hooks/use-image-upload"
@@ -27,7 +27,7 @@ export function ChatComposer({
 }: {
   draftKey: string
   disabled: boolean
-  onSubmit: (text: string, files: FileUIPart[]) => void
+  onSubmit: (text: string, files: ImageAttachment[]) => void
 }) {
   const draft = useDraftStore((s) => s.drafts[draftKey] ?? "")
   const setDraft = useDraftStore((s) => s.setDraft)

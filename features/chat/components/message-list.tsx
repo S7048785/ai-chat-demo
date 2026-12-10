@@ -1,6 +1,6 @@
 "use client"
 
-import type { FileUIPart, ReasoningUIPart, UIMessage } from "ai"
+import type { ChatImagePart, ChatMessage, ChatReasoningPart } from "../types"
 import { useStickyScroll } from "@/hooks/use-sticky-scroll"
 import { Message, MessageContent } from "@/components/ui/message"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -29,7 +29,7 @@ import { ThinkingIndicator } from "./thinking-indicator"
  * `{type:"step-start"}`，它不产生任何像素。早先这里用「非 text 一律算内容」的兜底，
  * 结果 assistant 消息一出现就被判定「已有内容」，占位消失、正文还没来，中间空几秒。
  */
-const hasVisibleContent = (message: UIMessage): boolean =>
+const hasVisibleContent = (message: ChatMessage): boolean =>
   message.parts.some((part) => {
     if (part.type === "text" || part.type === "reasoning") return part.text.length > 0
     if (part.type === "file") return true
@@ -42,7 +42,7 @@ export function MessageList({
   isWaiting,
   isStreaming,
 }: {
-  messages: UIMessage[]
+  messages: ChatMessage[]
   /** 请求已发出、还没收到第一个 token：只有「思考中」占位，没有任何增量 */
   isWaiting: boolean
   /** 正在增量输出：最后一条 assistant 消息按「未完成文本」渲染 */
@@ -79,12 +79,12 @@ export function MessageList({
 
           // 图片 part：当前只有图片上传走 file part，按 mediaType 前缀筛出来
           const images = m.parts.filter(
-            (p): p is FileUIPart => p.type === "file" && p.mediaType.startsWith("image/")
+            (p): p is ChatImagePart => p.type === "file" && p.mediaType.startsWith("image/")
           )
 
           // 思考链 part：模型开了 enable_thinking 时才会出现。
           // 一次回复可能有多段 reasoning，每段在同一个 Trace 里占一行。
-          const reasoning = m.parts.filter((p): p is ReasoningUIPart => p.type === "reasoning")
+          const reasoning = m.parts.filter((p): p is ChatReasoningPart => p.type === "reasoning")
 
           // 只有「正在生成的最后一条 assistant 消息」才算 animating。
           // 不能把全局流式状态传给所有消息：历史消息内容已固定，却被当成

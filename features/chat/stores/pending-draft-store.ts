@@ -1,7 +1,7 @@
 "use client"
 
 import { create } from "zustand"
-import type { FileUIPart } from "ai"
+import type { ImageAttachment } from "../types"
 
 import type { PendingImage } from "../types"
 
@@ -20,7 +20,7 @@ import type { PendingImage } from "../types"
  */
 export interface PendingMessage {
   text: string
-  files: FileUIPart[]
+  files: ImageAttachment[]
 }
 
 interface DraftState {

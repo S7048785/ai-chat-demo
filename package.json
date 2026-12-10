@@ -6,18 +6,22 @@
   "scripts": {
     "dev": "next dev",
     "dev:backend": "cd backend && uv run uvicorn app.main:app --reload --port 8000",
+    "start:backend": "cd backend && uv run uvicorn app.main:app --port 8000",
+    "backend:sync": "uv sync --project backend",
     "build": "next build",
     "start": "next start",
     "lint": "oxlint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "api:spec": "uv run --project backend python backend/scripts/export_openapi.py",
+    "api:gen": "openapi-ts",
+    "gen:api": "bun run api:spec && bun run api:gen"
   },
   "dependencies": {
-    "@ai-sdk/react": "^4.0.183",
+    "@ag-ui/client": "^1.0.5",
     "@base-ui/react": "^1.9.0",
     "@shadcn/react": "^0.3.1",
-    "ai": "^7.0.179",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.77.0",
@@ -33,6 +37,7 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
     "@tailwindcss/postcss": "^4",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^20",
@@ -43,8 +48,12 @@
     "jsdom": "^31.0.1",
     "oxlint": "^1.95.0",
     "tailwindcss": "^4",
-    "typescript": "7.0.2",
+    "typescript": "6.0.3",
     "vite": "^7.3.8",
     "vitest": "5.1.1"
-  }
+  },
+  "trustedDependencies": [
+    "better-sqlite3",
+    "esbuild"
+  ]
 }

@@ -2,7 +2,7 @@
 
 import { useCallback } from "react"
 import { useRouter } from "next/navigation"
-import type { FileUIPart } from "ai"
+import type { ImageAttachment } from "@/features/chat/types"
 import { ChatComposer } from "@/features/chat/components/chat-composer"
 import { useDraftStore } from "@/features/chat/stores/pending-draft-store"
 
@@ -26,7 +26,7 @@ export default function ChatEntryPage() {
 
   const handleSubmit = useCallback(
     // files 默认空数组：万一拿到的是旧版 ChatInput（只传 text），也不会写进 undefined
-    (text: string, files: FileUIPart[] = []) => {
+    (text: string, files: ImageAttachment[] = []) => {
       const id = crypto.randomUUID()
       // 首条消息标记为待发送，动态页挂载后 consume 并自动发送。
       // files 必须一起带上：否则入口页发的第一句话带了图也会被丢掉

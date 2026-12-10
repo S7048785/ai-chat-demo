@@ -1,11 +1,60 @@
 /**
  * 聊天域的共享类型。
  *
- * 消息模型直接用 AI SDK 的 `UIMessage`（后端输出的是标准 UI Message Stream 协议），
- * 不再自定义一套 parts 结构；这里只放「后端响应类型」的 re-export 和前端独有的待发送图片模型。
+ * 分三层，别混：
+ * - **线上协议**：AG-UI 的 `Message`（`@ag-ui/client`），推理是独立的一条消息；
+ * - **渲染模型**：本文件的 `ChatMessage` / `ChatPart`，一条消息里同时有
+ *   reasoning / text / file 三种 part —— `MessageList` 按这个渲染；
+ * - **后端契约**：`HistoryMessage` / `SessionItem`，由 OpenAPI 生成，这里只 re-export。
+ *
+ * 前两层之间的转换是纯函数，在 `lib/agui-messages.ts`，协议变动只改那一处。
  */
 
 export type { HistoryMessage, SessionItem } from "@/lib/api"
+
+/** 正文 */
+export interface ChatTextPart {
+  type: "text"
+  text: string
+}
+
+/**
+ * 思考链。`state` 缺省按「已写完」处理：
+ * 只有最后一条 assistant 消息在流式期间会被标成 `streaming`（折叠块里显示「思考中」）。
+ */
+export interface ChatReasoningPart {
+  type: "reasoning"
+  text: string
+  state?: "streaming" | "done"
+}
+
+/** 图片：历史与发送都用 OSS 公网 url，不是 base64 */
+export interface ChatImagePart {
+  type: "file"
+  mediaType: string
+  filename?: string
+  url: string
+}
+
+export type ChatPart = ChatTextPart | ChatReasoningPart | ChatImagePart
+
+export interface ChatMessage {
+  id: string
+  role: "user" | "assistant" | "system"
+  parts: ChatPart[]
+}
+
+/**
+ * 一条可发送的图片附件（已上传完成、拿到公网 url）。
+ *
+ * 不带 `type: "file"`：那是渲染模型的事，发送侧只需要 url 与类型，
+ * 让上传 hook 不必知道渲染层的 part 结构。
+ */
+export interface ImageAttachment {
+  url: string
+  mediaType: string
+  filename?: string
+}
 
 /** 待发送图片的上传状态 */
 export type PendingImageStatus = "uploading" | "ready" | "failed"

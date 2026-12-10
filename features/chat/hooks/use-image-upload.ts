@@ -1,12 +1,11 @@
 "use client"
 
 import { useCallback, useMemo, useState } from "react"
-import type { FileUIPart } from "ai"
 
 import { api } from "@/lib/api"
 import { DEFAULT_MAX_IMAGES, MAX_IMAGE_SIZE } from "../constants"
 import { selectImages, useDraftStore } from "../stores/pending-draft-store"
-import type { PendingImage } from "../types"
+import type { ImageAttachment, PendingImage } from "../types"
 
 interface UploadRegistry {
   /** id → 原始 File（重试上传要用；不可序列化，不进 store） */
@@ -249,18 +248,11 @@ export function useImageUpload(
   const blockedReason = useMemo(() => blockReasonOf(images), [images])
 
   /** 可发送的附件：只有上传成功（ready）的才算 */
-  const attachments = useMemo<FileUIPart[]>(
+  const attachments = useMemo<ImageAttachment[]>(
     () =>
       images.flatMap((img) =>
         img.status === "ready" && img.url
-          ? [
-              {
-                type: "file" as const,
-                mediaType: img.mediaType,
-                filename: img.filename,
-                url: img.url,
-              },
-            ]
+          ? [{ mediaType: img.mediaType, filename: img.filename, url: img.url }]
           : []
       ),
     [images]
