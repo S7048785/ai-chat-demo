@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 
 from app.ai.checkpointer import CheckpointerService
 from app.api.router import api_router
@@ -25,6 +26,16 @@ from app.core.logging import setup_logging
 from app.exceptions import register_exception_handlers
 
 logger = logging.getLogger(__name__)
+
+
+def operation_id(route: APIRoute) -> str:
+    """operationId 直接用路由函数名（`list_sessions` / `upload_image` …）。
+
+    FastAPI 默认是 `{函数名}_{路径}_{方法}`（`list_sessions_api_ai_sessions_get`），
+    前端用它生成 SDK 函数名会变成一长串。前端用 Hey API 直接从这份 OpenAPI 生成
+    客户端，所以这里把 id 钉成稳定的短名 —— **它属于前端契约，改名等于改 API**。
+    """
+    return route.name
 
 
 @asynccontextmanager
@@ -47,6 +58,8 @@ def create_app() -> FastAPI:
         title=settings.app_name,
         version=settings.app_version,
         lifespan=lifespan,
+        # operationId 要稳定且简短：前端 Hey API 用它生成 SDK 函数名
+        generate_unique_id_function=operation_id,
         # 生产环境关掉交互文档，避免把内部接口结构暴露出去
         docs_url="/docs" if settings.is_dev else None,
         redoc_url=None,
