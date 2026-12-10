@@ -1,4 +1,5 @@
-import { Button } from "@/components/ui/button"
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
 
 export default function Page() {
   return (
@@ -9,10 +10,13 @@ export default function Page() {
           <p>You may now add components and start building.</p>
           <p>We&apos;ve already added the button component for you.</p>
           <Button className="mt-2">Button</Button>
+          <Link href={"/chat"}>to chat page</Link>
         </div>
 
         <div className="rounded-lg border p-4">
-          <p className="font-medium">FastAPI 后端已接入（127.0.0.1:8000），试试这些接口：</p>
+          <p className="font-medium">
+            FastAPI 后端已接入（127.0.0.1:8000），试试这些接口：
+          </p>
           <ul className="list-disc pl-5 font-mono text-xs text-muted-foreground">
             <li>GET /api/health</li>
             <li>POST /api/echo</li>
@@ -25,5 +29,5 @@ export default function Page() {
         </div>
       </div>
     </div>
-  )
+  );
 }

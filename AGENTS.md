@@ -1,15 +1,3 @@
-<!-- BEGIN:nextjs-agent-rules -->
-
-# This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
-
----
-
 # AGENTS.md — 项目协作指南
 
 ## 一、这是什么项目
@@ -27,19 +15,19 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## 二、技术栈速查
 
-| 类别          | 选型                                              | 版本                                   |
-| ------------- | ------------------------------------------------- | -------------------------------------- |
-| 前端框架      | Next.js（App Router）                             | 16.4.6（有 breaking change，见第八节） |
-| 前端包管理    | **Bun**                                           | 1.4.x                                  |
-| 前端语言      | TypeScript（strict）                              | 6.0.3（**别升 7**：Hey API 生成器要编译器 API） |
-| 后端框架      | FastAPI（Python 3.13）                            | ^0.118                                 |
-| 后端包管理    | **uv**（`backend/pyproject.toml` + `uv.lock`）    | 0.13.x                                 |
-| 后端校验      | Pydantic v2 + pydantic-settings                   | ^2.11                                  |
-| 后端风格/测试 | ruff + pytest                                     | —                                      |
-| 前端流式      | 手写 SSE + JSON 事件（无 SDK）                    | —                                      |
-| 前端 API      | Hey API（`@hey-api/openapi-ts`，由后端 OpenAPI 生成） | 0.99.0                             |
-| UI            | shadcn/ui（base-luma，Base UI 底层）+ Tailwind v4 | —                                      |
-| Markdown      | `streamdown`（流式渲染）                          | ^2.8                                   |
+| 类别          | 选型                                                  | 版本                                            |
+| ------------- | ----------------------------------------------------- | ----------------------------------------------- |
+| 前端框架      | Next.js（App Router）                                 | 16.4.6（有 breaking change，见第八节）          |
+| 前端包管理    | **Bun**                                               | 1.4.x                                           |
+| 前端语言      | TypeScript（strict）                                  | 6.0.3（**别升 7**：Hey API 生成器要编译器 API） |
+| 后端框架      | FastAPI（Python 3.13）                                | ^0.118                                          |
+| 后端包管理    | **uv**（`backend/pyproject.toml` + `uv.lock`）        | 0.13.x                                          |
+| 后端校验      | Pydantic v2 + pydantic-settings                       | ^2.11                                           |
+| 后端风格/测试 | ruff + pytest                                         | —                                               |
+| 前端流式      | 手写 SSE + JSON 事件（无 SDK）                        | —                                               |
+| 前端 API      | Hey API（`@hey-api/openapi-ts`，由后端 OpenAPI 生成） | 0.99.0                                          |
+| UI            | shadcn/ui（base-luma，Base UI 底层）+ Tailwind v4     | —                                               |
+| Markdown      | `streamdown`（流式渲染）                              | ^2.8                                            |
 
 ## 三、架构与分层约定
 
@@ -117,7 +105,7 @@ docs/                       # 项目笔记与约定（索引见第五节）
 | 后端目录结构、启动、契约同步                      | `backend/README.md`、`docs/fastapi-backend.md`                                |
 | 前后端契约与迁移进度对照                          | `docs/fastapi-backend.md`                                                     |
 | 生成 SDK（改接口后要做什么）                      | `openapi-ts.config.ts` + `backend/scripts/export_openapi.py`                  |
-| 前端流式（SSE 协议）                             | `features/chat/lib/stream-chat.ts`、`backend/app/ai/stream.py`                |
+| 前端流式（SSE 协议）                              | `features/chat/lib/stream-chat.ts`、`backend/app/ai/stream.py`                |
 | AI 域设计（agent 怎么搭）                         | `docs/ai-architecture.md`（**Hono/TS 时期记录，代码已删，结构思路参考**）     |
 | 会话契约（UIMessage、thread_id、thinking/search） | `docs/ai-chat-contract.md`（**「不要发全量 messages」仍然有效**）             |
 | 模型 / 端点 / 联网 / 思考                         | `ROLE.md` 第二节 + `docs/ai-model-rules.md`（**规则仍然有效**）               |
