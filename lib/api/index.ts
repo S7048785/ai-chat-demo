@@ -52,6 +52,7 @@ export const api = {
   },
 }
 
-export type { HistoryMessage, SessionItem } from "./generated"
+export type { HistoryMessage, SessionItem, TokenUsage } from "./generated"
 export { API_BASE_URL, apiUrl } from "./client"
-export { ApiError } from "./errors"
+// detailOf 也转出去：手写的 SSE 端点（stream-chat）要用它把错误体压成文案
+export { ApiError, detailOf } from "./errors"

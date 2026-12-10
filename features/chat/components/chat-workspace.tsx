@@ -4,42 +4,23 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { MessageList } from "./message-list"
 import { ChatComposer } from "./chat-composer"
 import { api } from "@/lib/api"
-import type { HistoryMessage } from "@/lib/api"
-import { useAguiChat } from "../hooks/use-agui-chat"
+import { historyToChat } from "../lib/chat-message"
+import { useChatStream } from "../hooks/use-chat-stream"
 import { useSessionsStore } from "../stores/sessions-store"
 import { useDraftStore } from "../stores/pending-draft-store"
-import type { ChatMessage, ImageAttachment } from "../types"
+import type { ImageAttachment } from "../types"
 
 /**
  * 聊天主体（不含侧边栏）：页面级编排。
  *
- * 线上协议是 **AG-UI**：请求体 `RunAgentInput`，响应是 `RUN_STARTED` /
- * `REASONING_*` / `TEXT_MESSAGE_*` / `RUN_FINISHED` 事件流。发送、消费、
- * 消息模型转换都在 `use-agui-chat` + `lib/agui-messages`，这里只管
- * 「首条消息自动发」「切换会话拉历史」「跑完刷新侧边栏」。
+ * 线上协议是**手写的 SSE + 极简 JSON 事件**（`reasoning-delta` / `text-delta` /
+ * `done` / `error`）。发请求与逐帧消费在 `lib/stream-chat.ts` + `lib/sse.ts`，
+ * 状态机在 `use-chat-stream`；这里只管「首条消息自动发」「切换会话拉历史」
+ * 「跑完刷新侧边栏」。
  *
  * 只在 /chat/[threadId] 页使用，且挂了 key={threadId}（切换会话必然重新挂载），
  * threadId 一定存在，不会出现空串占位导致的 404。
  */
-
-/** 历史消息 → 渲染模型 ChatMessage：reasoning 必须排在 text 之前，否则折叠块会跑到回答下方 */
-const toChatMessage = (m: HistoryMessage, index: number): ChatMessage => ({
-  id: `hist-${index}`,
-  role: m.role,
-  parts: [
-    ...(m.reasoning
-      ? [{ type: "reasoning" as const, text: m.reasoning, state: "done" as const }]
-      : []),
-    ...(m.content ? [{ type: "text" as const, text: m.content }] : []),
-    // 历史里只存了图片公网 url（没存 mimeType），按图片 part 还原即可
-    ...(m.images ?? []).map((url) => ({
-      type: "file" as const,
-      mediaType: "image/png",
-      filename: "image",
-      url,
-    })),
-  ],
-})
 
 export function ChatWorkspace({ threadId }: { threadId: string }) {
   const refreshSessions = useSessionsStore((s) => s.refreshSessions)
@@ -48,7 +29,7 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
   // 每次切换会话都重新挂载，惰性初始化只执行一次，正好对应「取一次」。
   const [initialMessage] = useState(() => useDraftStore.getState().consumePending())
 
-  const { messages, status, error, send, setHistory } = useAguiChat(threadId)
+  const { messages, status, error, send, setHistory } = useChatStream(threadId)
 
   // 首条消息场景跳过拉历史：此时后端还没有该 thread 的历史，拉回来是空数组，
   // 反而会把正在乐观发送的消息覆盖掉。
@@ -63,7 +44,7 @@ export function ChatWorkspace({ threadId }: { threadId: string }) {
       .getMessages(threadId, controller.signal)
       .then((data) => {
         if (cancelled) return
-        setHistory((data.messages ?? []).map(toChatMessage))
+        setHistory((data.messages ?? []).map(historyToChat))
       })
       .catch((err: unknown) => {
         // abort 是正常取消，不当成错误弹给用户

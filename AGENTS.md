@@ -20,7 +20,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 后端 **Python + FastAPI**，独立进程跑在 `127.0.0.1:8000`，代码在 `backend/`；浏览器直连，跨域由 FastAPI 的 CORSMiddleware 放行。
 - AI 层用 **LangChain Python**（`create_agent` + `ChatDeepSeek`）接 DeepSeek，走阿里百炼 OpenAI 兼容端点；会话记忆用 **LangGraph `AsyncSqliteSaver`**（`data/checkpoints.sqlite`），按 `thread_id` 隔离。
 - 图片上传走**阿里云 OSS Python SDK v2**（`alibabacloud-oss-v2`）。
-- 前端流式通信用 **AG-UI 协议**：请求体 `RunAgentInput`，响应是 `RUN_STARTED` / `REASONING_*` / `TEXT_MESSAGE_*` / `RUN_FINISHED` 事件流，两边分别由 `ag_ui.encoder`（Python）与 `@ag-ui/client`（TS）处理（见第四节）。
+- 前端流式通信用**手写的 SSE + 极简 JSON 事件**（`reasoning-delta` / `text-delta` / `done` / `error`），后端 `app/ai/stream.py` 拼帧、前端 `features/chat/lib/stream-chat.ts` 解析，不引任何流式 SDK（见第四节）。
 
 > **分支约定**：当前分支 `feat/fastapi-backend` 是对 master 上 Hono（TypeScript）后端的替代实验。
 > 两个分支互不打扰、永不合并。master 的 `server/api/` 与本文档不再是同一套实现，别混着看。
@@ -36,7 +36,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 | 后端包管理    | **uv**（`backend/pyproject.toml` + `uv.lock`）    | 0.13.x                                 |
 | 后端校验      | Pydantic v2 + pydantic-settings                   | ^2.11                                  |
 | 后端风格/测试 | ruff + pytest                                     | —                                      |
-| 前端 AI       | `@ag-ui/client`（AG-UI 官方客户端）               | ^1.0.5                                 |
+| 前端流式      | 手写 SSE + JSON 事件（无 SDK）                    | —                                      |
 | 前端 API      | Hey API（`@hey-api/openapi-ts`，由后端 OpenAPI 生成） | 0.99.0                             |
 | UI            | shadcn/ui（base-luma，Base UI 底层）+ Tailwind v4 | —                                      |
 | Markdown      | `streamdown`（流式渲染）                          | ^2.8                                   |
@@ -62,6 +62,7 @@ backend/                    # Python 后端（独立进程）
       schemas/              # Pydantic 请求/响应模型（chat.py 是前后端契约）
     services/               # 业务层：不碰 Request/Response
     ai/                     # agent.py（组装）/ model.py（ChatDeepSeek）/ checkpointer.py / middleware/ / prompts.py
+                            #   events.py（流式事件模型，前后端契约）/ stream.py（SSE 编码）
   tests/                    # pytest
 components/ui/              # shadcn/ui 组件（`bunx shadcn add` 生成；drawer 来自 basecn）
 features/chat/              # 聊天域，按职责分目录：
@@ -72,7 +73,9 @@ features/chat/              # 聊天域，按职责分目录：
   stores/                   #   zustand：sessions-store / pending-draft-store / model-options-store
   constants.ts              #   图片白名单、2MB、最多 3 张（容器与壳共用，避免壳依赖 hook）
   types.ts                  #   渲染模型（ChatMessage / ChatPart / ImageAttachment）+ API 类型 re-export
-  lib/agui-messages.ts      #   AG-UI Message ↔ ChatMessage 的纯函数转换
+  lib/stream-chat.ts        #   手写流式协议客户端（SSE 解析 + 事件分发 + 错误归一）
+  lib/sse.ts                #   SSE 帧读取（只拆帧，不解释内容）
+  lib/chat-message.ts       #   渲染模型纯函数：新建消息 / 追加增量 / 历史回填
 lib/api/                    # 后端 API 层（**没有手写请求**）
   generated/                #   Hey API 生成物，只读；`bun run gen:api` 重新生成
   client.ts                 #   生成客户端的基址 + 错误归一（ApiError）
@@ -97,9 +100,10 @@ docs/                       # 项目笔记与约定（索引见第五节）
    **改了后端接口就重新生成**，不要手改生成物；生成物进版本库，接口变更可 diff。
    `features/chat/types.ts` 只 re-export 契约类型，渲染模型是本地的 `ChatMessage` / `ChatPart`。
 3. **流式端点不走生成的 SDK**：SSE 无法用 JSON 契约表达，后端也没把它写进 OpenAPI
-   （`include_in_schema=False`）。它由 `features/chat/hooks/use-agui-chat.ts` 里的
-   `HttpAgent` 直接请求 `apiUrl("/api/ai/agent")`：请求体 `RunAgentInput`
-   （`threadId` / `runId` / `messages`，开关放 `forwardedProps`），响应是 AG-UI 事件流。
+   （`include_in_schema=False`）。这是**前端唯一手写的请求**：`lib/stream-chat.ts`
+   直接 `fetch` `POST /api/ai/chat-stream/{thread_id}`，body 是纯数据
+   `{text, images, thinking, search}`，响应是四种 SSE 帧（事件模型见 `app/ai/events.py`，帧编码见 `app/ai/stream.py`）。
+   `done` 就是终止帧，没有 `[DONE]` 哨兵；没收到终态帧就断流按失败处理。
    **会话记忆在后端**：只发本轮这一条 user 消息，历史由 checkpointer 续。
 4. **CORS 必须显式列 origin**：`CORS_ORIGINS`（逗号分隔，默认 `localhost:3000` / `127.0.0.1:3000`），
    不能用 `*`——开了 `allow_credentials` 时通配符会被浏览器拒绝。
@@ -113,7 +117,7 @@ docs/                       # 项目笔记与约定（索引见第五节）
 | 后端目录结构、启动、契约同步                      | `backend/README.md`、`docs/fastapi-backend.md`                                |
 | 前后端契约与迁移进度对照                          | `docs/fastapi-backend.md`                                                     |
 | 生成 SDK（改接口后要做什么）                      | `openapi-ts.config.ts` + `backend/scripts/export_openapi.py`                  |
-| 前端流式（AG-UI）                                 | `features/chat/hooks/use-agui-chat.ts`、`backend/app/ai/agui.py`              |
+| 前端流式（SSE 协议）                             | `features/chat/lib/stream-chat.ts`、`backend/app/ai/stream.py`                |
 | AI 域设计（agent 怎么搭）                         | `docs/ai-architecture.md`（**Hono/TS 时期记录，代码已删，结构思路参考**）     |
 | 会话契约（UIMessage、thread_id、thinking/search） | `docs/ai-chat-contract.md`（**「不要发全量 messages」仍然有效**）             |
 | 模型 / 端点 / 联网 / 思考                         | `ROLE.md` 第二节 + `docs/ai-model-rules.md`（**规则仍然有效**）               |

@@ -105,6 +105,7 @@ export type HistoryMessage = {
      * Reasoning
      */
     reasoning?: string;
+    usage?: TokenUsage | null;
 };
 
 /**
@@ -157,6 +158,31 @@ export type SessionListResponse = {
      * Sessions
      */
     sessions?: Array<SessionItem>;
+};
+
+/**
+ * TokenUsage
+ *
+ * 一次模型调用消耗的 token。
+ *
+ * 只保留三个总数：LangChain 的 `usage_metadata` 还有 `input_token_details`
+ * （缓存命中）和 `output_token_details`（推理 token）两组细分，但字段随供应商
+ * 变化（DeepSeek 只给 cache_read / reasoning，OpenAI 还给 audio），写进契约就是
+ * 给前端一个不保证兑现的承诺。展示用不到就先不搬。
+ */
+export type TokenUsage = {
+    /**
+     * Input Tokens
+     */
+    input_tokens: number;
+    /**
+     * Output Tokens
+     */
+    output_tokens: number;
+    /**
+     * Total Tokens
+     */
+    total_tokens: number;
 };
 
 /**

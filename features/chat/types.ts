@@ -10,7 +10,9 @@
  * 前两层之间的转换是纯函数，在 `lib/agui-messages.ts`，协议变动只改那一处。
  */
 
-export type { HistoryMessage, SessionItem } from "@/lib/api"
+import type { HistoryMessage, SessionItem, TokenUsage } from "@/lib/api"
+
+export type { HistoryMessage, SessionItem, TokenUsage }
 
 /** 正文 */
 export interface ChatTextPart {
@@ -42,6 +44,8 @@ export interface ChatMessage {
   id: string
   role: "user" | "assistant" | "system"
   parts: ChatPart[]
+  /** 本轮 token 用量（只有 assistant 消息有；流式结束后才到） */
+  usage?: TokenUsage | null
 }
 
 /**

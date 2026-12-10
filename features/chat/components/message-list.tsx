@@ -86,6 +86,9 @@ export function MessageList({
           // 一次回复可能有多段 reasoning，每段在同一个 Trace 里占一行。
           const reasoning = m.parts.filter((p): p is ChatReasoningPart => p.type === "reasoning")
 
+          // token 用量只属于 assistant 消息，且要等这一轮结束才拿得到
+          const usage = m.role === "assistant" ? m.usage : null
+
           // 只有「正在生成的最后一条 assistant 消息」才算 animating。
           // 不能把全局流式状态传给所有消息：历史消息内容已固定，却被当成
           // 「未完成的流式文本」处理（Streamdown 会补全未闭合语法），
@@ -141,6 +144,13 @@ export function MessageList({
                     )}
                     {/* 纯思考阶段 text 为空，别渲染空 markdown 容器占位 */}
                     {text && <Markdown content={text} isAnimating={isThisStreaming} />}
+                    {/* token 用量：这一轮结束时才有，所以流式过程中不会出现 */}
+                    {usage && (
+                      <p className="mt-2 text-xs tabular-nums text-muted-foreground">
+                        输入 {usage.input_tokens} · 输出 {usage.output_tokens} · 合计{" "}
+                        {usage.total_tokens} tokens
+                      </p>
+                    )}
                   </>
                 )}
               </MessageContent>

@@ -19,7 +19,6 @@
     "gen:api": "bun run api:spec && bun run api:gen"
   },
   "dependencies": {
-    "@ag-ui/client": "^1.0.5",
     "@base-ui/react": "^1.9.0",
     "@shadcn/react": "^0.3.1",
     "class-variance-authority": "^0.7.1",
