@@ -58,6 +58,7 @@ __pycache__/
 
 # IDE
 .idea/
+.vscode/
 
 # shadcn local registry cache
 /registry/
