@@ -1,20 +1,20 @@
 """聊天相关路由：会话清单、历史、删除、流式对话。
 
-流式对话的请求体是 **AG-UI 的 `RunAgentInput`**，响应是 **AG-UI 事件流**（SSE），
-解析与编码都在 `app/ai/agui.py`；这里只负责把 service 的事件流接给编码器、补响应头。
-协议文档：https://docs.ag-ui.com/concepts/events
+流式对话的响应是 **SSE + 极简 JSON 事件**（`reasoning-delta` / `text-delta` /
+`done` / `error`），帧的编排在 `app/ai/stream.py`；这里只负责把 service 的事件流
+接给编码器、补响应头。
 """
 
 import logging
 
-from ag_ui.core import RunAgentInput
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-from app.ai.agui import encode_agui_stream, extract_user_message
+from app.ai.stream import STREAM_HEADERS, encode_stream
 from app.api.schemas.chat import (
     BatchDeleteRequest,
     BatchDeleteResponse,
+    ChatStreamRequest,
     HistoryResponse,
     SessionListResponse,
 )
@@ -60,27 +60,21 @@ async def delete_session(thread_id: str) -> dict[str, bool]:
 
 
 @router.post(
-    "/agent",
-    summary="流式对话（AG-UI：请求体 RunAgentInput，响应事件流）",
-    # 不进 OpenAPI：这条接口返回的是 SSE 事件流，写成 JSON 契约会误导前端
-    # 生成器（Hey API 会按 json 生成一个不能用的调用）。消费方是 @ag-ui/client。
+    "/chat-stream/{thread_id}",
+    summary="流式对话（SSE + 极简 JSON 事件）",
+    # 不进 OpenAPI：响应是 SSE 事件流，写成 JSON 契约会让前端生成器
+    # （Hey API）产出一个不能用的调用。消费方是前端手写的 stream-chat.ts。
     include_in_schema=False,
 )
-async def agent_run(payload: RunAgentInput) -> StreamingResponse:
-    """AG-UI 标准入口：`threadId` / `runId` 都在请求体里，路径不再带 thread。
-
-    两个开关走 `forwardedProps`（AG-UI 里给「不参与状态、只透传给 agent」的参数留的位置）。
-    """
-    thread_id = payload.thread_id.strip()
+async def chat_stream(thread_id: str, payload: ChatStreamRequest) -> StreamingResponse:
+    """只把本轮这一条用户消息喂给 agent，历史由 checkpointer 按 thread_id 续上。"""
+    thread_id = thread_id.strip()
     if not thread_id:
-        raise AppError("threadId 不能为空", status_code=400, code="bad_request")
+        raise AppError("thread_id 不能为空", status_code=400, code="bad_request")
 
-    # 先解析一次：内容为空直接 400（全局异常处理），而不是先开流再发 RUN_ERROR
-    text, images = extract_user_message(payload.messages)
-
-    forwarded = payload.forwarded_props or {}
-    thinking = bool(forwarded.get("thinking", True))
-    search = bool(forwarded.get("search", True))
+    text = payload.text
+    if not text.strip() and not payload.images:
+        raise AppError("text 与 images 不能同时为空", status_code=400, code="bad_request")
 
     # 会话清单在开流前写入：新会话用首句当标题；纯图片消息兜底成「[图片]」。
     # 已有会话传空标题，只刷新 updated_at（SessionStore.upsert 会保留旧标题）。
@@ -90,22 +84,16 @@ async def agent_run(payload: RunAgentInput) -> StreamingResponse:
     SessionStore.upsert(thread_id, title)
 
     return StreamingResponse(
-        encode_agui_stream(
+        encode_stream(
             ChatService.stream_chat(
                 thread_id,
                 text=text,
-                images=images,
-                thinking=thinking,
-                search=search,
+                images=payload.images,
+                thinking=payload.thinking,
+                search=payload.search,
             ),
-            thread_id=thread_id,
-            run_id=payload.run_id,
-            label=f"agent {thread_id}",
+            label=f"chat-stream {thread_id}",
         ),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            # 关掉 nginx 缓冲：否则流式内容会被攒住，前端看起来像「一次性吐完」
-            "X-Accel-Buffering": "no",
-        },
+        headers=STREAM_HEADERS,
     )

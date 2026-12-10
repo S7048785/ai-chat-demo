@@ -1,13 +1,8 @@
 """聊天业务层：agent 调用、流式事件、历史读写。
 
 不 import FastAPI 的 Request/Response —— HTTP 细节（状态码、SSE 帧）属于路由层；
-也不 import AG-UI 的类型 —— 统一协议的事归 `app/ai/agui.py`。
-这里只产出**事件字典**，供协议层编排成 AG-UI 事件。
-
-事件契约（`app/ai/agui.py` 按它编排）：
-- {"type": "reasoning-delta", "delta": str}
-- {"type": "text-delta",      "delta": str}
-- {"type": "done",            "usage": {...} | None}
+协议本身也不在这里定义：事件模型在 `app/ai/events.py`，SSE 编码在
+`app/ai/stream.py`。这里只产出**事件对象**，不关心它们最后长成什么 JSON。
 """
 
 import logging
@@ -19,7 +14,8 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
 from app.ai.agent import AgentFactory
 from app.ai.checkpointer import CheckpointerService
-from app.api.schemas.chat import HistoryMessage
+from app.ai.events import DoneEvent, ReasoningDeltaEvent, StreamEvent, TextDeltaEvent
+from app.api.schemas.chat import HistoryMessage, TokenUsage
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +91,21 @@ def _extract_images(content: Any) -> list[str]:
     return urls
 
 
+def _to_token_usage(raw: Any) -> TokenUsage | None:
+    """LangChain 的 `usage_metadata` → 契约里的 `TokenUsage`。
+
+    只取三个总数，丢弃 details（供应商各不相同，见 `TokenUsage` 的注释）。
+    缺键按 0 处理：某些端点流式下只回 total，缺一个也别让整轮对话崩掉。
+    """
+    if not isinstance(raw, dict) or not raw:
+        return None
+    return TokenUsage(
+        input_tokens=int(raw.get("input_tokens") or 0),
+        output_tokens=int(raw.get("output_tokens") or 0),
+        total_tokens=int(raw.get("total_tokens") or 0),
+    )
+
+
 def _extract_reasoning(message: Any) -> str:
     """思考链文本：优先 additional_kwargs.reasoning_content（ChatDeepSeek 的落点）。"""
     kwargs = getattr(message, "additional_kwargs", None) or {}
@@ -115,19 +126,19 @@ class ChatService:
         images: list[str],
         thinking: bool,
         search: bool,
-    ) -> AsyncIterator[dict[str, Any]]:
-        """流式对话：产出 reasoning-delta / text-delta / done 语义事件。
+    ) -> AsyncIterator[StreamEvent]:
+        """流式对话：产出 ReasoningDelta / TextDelta / Done 事件。
 
         **只把本轮这一条用户消息喂给 agent** —— 历史由 checkpointer 按 thread_id 续上，
         发全量会让 LangGraph 的 messages reducer 把历史重复追加成新消息。
 
-        入参是已解析好的纯数据（text / images / 两个开关），协议解析在 `ai/agui.py`，
-        SSE 编码也在那一层，这里不碰协议。
+        入参是已解析好的纯数据（text / images / 两个开关）；事件长什么样
+        （字段、序列化、SSE 帧）都不归这一层管。
         """
         agent = AgentFactory.get()
         human = build_human_message(text, images)
 
-        usage: dict[str, Any] | None = None
+        usage: TokenUsage | None = None
 
         async for item in agent.astream(
             {"messages": [human]},
@@ -144,17 +155,17 @@ class ChatService:
 
             reasoning = _extract_reasoning(chunk)
             if reasoning:
-                yield {"type": "reasoning-delta", "delta": reasoning}
+                yield ReasoningDeltaEvent(delta=reasoning)
 
             text = _extract_text(chunk.content)
             if text:
-                yield {"type": "text-delta", "delta": text}
+                yield TextDeltaEvent(delta=text)
 
             # 用量只在最后一块有值，累计保留最后一个非空
             if getattr(chunk, "usage_metadata", None):
-                usage = dict(chunk.usage_metadata)
+                usage = _to_token_usage(chunk.usage_metadata)
 
-        yield {"type": "done", "usage": usage}
+        yield DoneEvent(usage=usage)
 
     @staticmethod
     async def get_history(thread_id: str) -> list[HistoryMessage]:
@@ -187,6 +198,8 @@ class ChatService:
                     content=_extract_text(message.content),
                     images=_extract_images(message.content),
                     reasoning=_extract_reasoning(message),
+                    # 只有 assistant 消息的 usage_metadata 有意义（checkpoint 里存着）
+                    usage=_to_token_usage(getattr(message, "usage_metadata", None)),
                 )
             )
         return history

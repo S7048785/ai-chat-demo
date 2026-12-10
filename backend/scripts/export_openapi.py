@@ -28,7 +28,8 @@ def main() -> None:
 
     paths = spec.get("paths", {})
     operations = sum(len(methods) for methods in paths.values())
-    print(f"wrote {OUTPUT.relative_to(BACKEND_ROOT.parent)}：{len(paths)} paths / {operations} operations")
+    target = OUTPUT.relative_to(BACKEND_ROOT.parent)
+    print(f"wrote {target}：{len(paths)} paths / {operations} operations")
 
 
 if __name__ == "__main__":

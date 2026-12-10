@@ -396,6 +396,16 @@
             "type": "string",
             "title": "Reasoning",
             "default": ""
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TokenUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -471,6 +481,30 @@
         },
         "type": "object",
         "title": "SessionListResponse"
+      },
+      "TokenUsage": {
+        "properties": {
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          },
+          "total_tokens": {
+            "type": "integer",
+            "title": "Total Tokens"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input_tokens",
+          "output_tokens",
+          "total_tokens"
+        ],
+        "title": "TokenUsage",
+        "description": "一次模型调用消耗的 token。\n\n只保留三个总数：LangChain 的 `usage_metadata` 还有 `input_token_details`\n（缓存命中）和 `output_token_details`（推理 token）两组细分，但字段随供应商\n变化（DeepSeek 只给 cache_read / reasoning，OpenAI 还给 audio），写进契约就是\n给前端一个不保证兑现的承诺。展示用不到就先不搬。"
       },
       "ValidationError": {
         "properties": {
