@@ -1,13 +1,13 @@
 """聊天业务层：agent 调用、流式事件、历史读写。
 
-不 import FastAPI 的 Request/Response —— HTTP 细节（SSE 编码、状态码）属于路由层。
-这里只产出**事件字典**，路由层负责把它们写成 SSE 帧。
+不 import FastAPI 的 Request/Response —— HTTP 细节（状态码、SSE 帧）属于路由层；
+也不 import AG-UI 的类型 —— 统一协议的事归 `app/ai/agui.py`。
+这里只产出**事件字典**，供协议层编排成 AG-UI 事件。
 
-事件契约（前端 features/chat/lib/stream-chat.ts 按它解析）：
+事件契约（`app/ai/agui.py` 按它编排）：
 - {"type": "reasoning-delta", "delta": str}
 - {"type": "text-delta",      "delta": str}
 - {"type": "done",            "usage": {...} | None}
-- {"type": "error",           "detail": str}   ← 由路由层在捕获异常时补发
 """
 
 import logging
@@ -19,8 +19,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 
 from app.ai.agent import AgentFactory
 from app.ai.checkpointer import CheckpointerService
-from app.api.schemas.chat import ChatStreamRequest, HistoryMessage, UIMessage
-from app.exceptions import AppError
+from app.api.schemas.chat import HistoryMessage
 
 logger = logging.getLogger(__name__)
 
@@ -32,43 +31,6 @@ def make_title(text: str) -> str:
     """首句截断作为会话标题：压掉空白，超长截断。"""
     one_line = re.sub(r"\s+", " ", text).strip()
     return f"{one_line[:TITLE_MAX]}…" if len(one_line) > TITLE_MAX else one_line
-
-
-def extract_user_message(messages: list[UIMessage]) -> tuple[str, list[str]]:
-    """从 AI SDK 的 UIMessage 数组里取最后一条 user 消息的文本与图片 url。
-
-    只认两种 part：
-    - `text`  → 拼成纯文本
-    - `file`  → 且 mediaType 以 `image/` 开头，取 url（OSS 公网地址，不是 base64）
-
-    其余 part（reasoning / tool / source…）忽略——前端只会发用户输入。
-    """
-    last_user = next((m for m in reversed(messages) if m.role == "user"), None)
-    if last_user is None:
-        raise AppError("请求里没有 user 消息", status_code=400, code="bad_request")
-
-    texts: list[str] = []
-    images: list[str] = []
-    for part in last_user.parts:
-        extra = part.model_extra or {}
-        if part.type == "text":
-            text = extra.get("text")
-            if isinstance(text, str):
-                texts.append(text)
-        elif part.type == "file":
-            url = extra.get("url")
-            media_type = extra.get("mediaType") or extra.get("media_type") or ""
-            if (
-                isinstance(url, str)
-                and isinstance(media_type, str)
-                and media_type.startswith("image/")
-            ):
-                images.append(url)
-
-    text = "".join(texts)
-    if not text.strip() and not images:
-        raise AppError("text 与 images 不能同时为空", status_code=400, code="bad_request")
-    return text, images
 
 
 def build_human_message(text: str, images: list[str]) -> HumanMessage:
@@ -147,15 +109,22 @@ class ChatService:
 
     @staticmethod
     async def stream_chat(
-        thread_id: str, request: ChatStreamRequest
+        thread_id: str,
+        *,
+        text: str,
+        images: list[str],
+        thinking: bool,
+        search: bool,
     ) -> AsyncIterator[dict[str, Any]]:
         """流式对话：产出 reasoning-delta / text-delta / done 语义事件。
 
-        只把最后一条用户消息喂给 agent —— 历史由 checkpointer 按 thread_id 续上。
-        SSE 帧的编码（AI SDK UI Message Stream）在路由层，这里不碰协议。
+        **只把本轮这一条用户消息喂给 agent** —— 历史由 checkpointer 按 thread_id 续上，
+        发全量会让 LangGraph 的 messages reducer 把历史重复追加成新消息。
+
+        入参是已解析好的纯数据（text / images / 两个开关），协议解析在 `ai/agui.py`，
+        SSE 编码也在那一层，这里不碰协议。
         """
         agent = AgentFactory.get()
-        text, images = extract_user_message(request.messages)
         human = build_human_message(text, images)
 
         usage: dict[str, Any] | None = None
@@ -163,7 +132,7 @@ class ChatService:
         async for item in agent.astream(
             {"messages": [human]},
             {"configurable": {"thread_id": thread_id}},
-            context={"thinking": request.thinking, "search": request.search},
+            context={"thinking": thinking, "search": search},
             stream_mode="messages",
         ):
             # stream_mode="messages" 每项是 (message_chunk, metadata)

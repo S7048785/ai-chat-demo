@@ -3,7 +3,9 @@
 前端 `features/chat/types.ts` 手写的类型与这里一一对应，**改一侧必须同步另一侧**。
 
 几个约定：
-- 前端只发「最后一条用户消息」（text + 已上传的图片 url），历史由 checkpointer
+- **流式对话的请求体不在这里**：AG-UI 的 `RunAgentInput` 由 `ag_ui.core` 提供，
+  路由直接用它做 FastAPI 的 body 模型，避免手抄一份协议再漂移。
+- 业务侧只发「最后一条用户消息」（text + 已上传的图片 url），历史由 checkpointer
   按 thread_id 维护。不要改成发全量：LangGraph 的 messages reducer 会把每条都当
   新消息追加，历史会重复累积。
 - 图片是 OSS 公网 url，不是 base64。
@@ -53,39 +55,6 @@ class BatchDeleteRequest(BaseModel):
 class BatchDeleteResponse(BaseModel):
     ok: bool = True
     deleted: int
-
-
-class UIMessagePart(BaseModel):
-    """AI SDK 的消息 part：类型太多（text / file / reasoning / tool…），
-    只强制校验 `type`，其余字段用 model_extra 取，避免跟着协议演进频繁改模型。"""
-
-    model_config = ConfigDict(extra="allow")
-
-    type: str
-
-
-class UIMessage(BaseModel):
-    """AI SDK 的 UIMessage。extra=allow：前端还带 metadata 等字段，这里不关心。"""
-
-    model_config = ConfigDict(extra="allow")
-
-    id: str = ""
-    role: Literal["user", "assistant", "system"] = "user"
-    parts: list[UIMessagePart] = Field(default_factory=list)
-
-
-class ChatStreamRequest(BaseModel):
-    """POST /api/ai/chat-stream/{thread_id} 的请求体。
-
-    前端用 `useChat`，默认发 `{id, messages, trigger, messageId}`，我们只取 messages，
-    另外带上本轮的 thinking / search。**只发最后一条 user 消息**：
-    历史由 checkpointer 按 thread_id 维护，发全量会让 LangGraph 重复累积。
-    """
-
-    messages: list[UIMessage] = Field(min_length=1)
-    # 本轮是否开启深度思考 / 联网搜索，默认都开（思考链要有数据就必须开）
-    thinking: bool = True
-    search: bool = True
 
 
 class OssUploadResponse(BaseModel):
