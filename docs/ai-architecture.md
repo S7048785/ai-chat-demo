@@ -5,7 +5,7 @@
 # AI 域代码分布与 agent 组装
 
 > `server/api/ai/` 放「agent 怎么搭、记忆怎么存」；`server/api/services/ai.ts` 放「agent 怎么被调用」。
-> 硬规则见 `ROLE.md` 第一节第 3 条；模型/端点的强制约定见 `docs/ai-model-rules.md`。
+> 硬规则见 `docs/agents/hard-rules.md` 第一节第 3 条；模型/端点的强制约定见 `docs/ai-model-rules.md`。
 
 ## 一、去哪看
 

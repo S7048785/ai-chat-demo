@@ -47,4 +47,4 @@ docs/               # 设计文档与踩坑记录
   会话列表、历史消息、流式对话、OSS 上传、模型接入均待开发。
 
 迁移清单与契约见 [`docs/fastapi-backend.md`](docs/fastapi-backend.md)；
-协作硬规则见 [`ROLE.md`](ROLE.md)，架构说明见 [`AGENTS.md`](AGENTS.md)。
+协作硬规则见 [`docs/agents/hard-rules.md`](docs/agents/hard-rules.md)，架构说明见 [`AGENTS.md`](AGENTS.md)。
