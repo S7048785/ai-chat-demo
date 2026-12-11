@@ -25,9 +25,9 @@ def test_text_delta_frame() -> None:
 
 
 def test_done_frame_keeps_usage() -> None:
-    usage = TokenUsage(input_tokens=3, output_tokens=2, total_tokens=5)
+    usage = TokenUsage(total_tokens=5)
     assert encode_frame(DoneEvent(usage=usage)) == (
-        'data: {"type":"done","usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}\n\n'
+        'data: {"type":"done","usage":{"total_tokens":5}}\n\n'
     )
 
 
@@ -45,7 +45,7 @@ def test_error_frame() -> None:
 def test_type_is_pinned_by_class() -> None:
     """类型写错当场报错，不用等前端解析失败才被发现。"""
     with pytest.raises(ValidationError):
-        ReasoningDeltaEvent(type="text-delta", delta="x")  # type: ignore[call-arg]
+        ReasoningDeltaEvent(type="text-delta", delta="x")
 
 
 def test_delta_is_required() -> None:

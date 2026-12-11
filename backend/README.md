@@ -56,7 +56,7 @@ backend/
 
 ## 分层规则
 
-硬规则写在仓库根 `ROLE.md` 第一节，这里只列结论：
+硬规则写在 `docs/agents/hard-rules.md` 第一节，这里只列结论：
 
 1. `routes/` 只做「接请求 → Pydantic 校验 → 调 service → 返回」。
 2. 业务逻辑放 `services/`，不要 import `Request` / `Response` / `JSONResponse`。

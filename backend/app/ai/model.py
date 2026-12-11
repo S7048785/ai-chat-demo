@@ -1,6 +1,6 @@
 """模型实例工厂。
 
-**固定配置，不许擅自改**（见 ROLE.md 第三节 / docs/ai-model-rules.md）：
+**固定配置，不许擅自改**（见 docs/agents/hard-rules.md 第三节 / docs/ai-model-rules.md）：
 - 模型 `deepseek-v4.1-flash-1017`
 - 端点阿里百炼 OpenAI 兼容 `https://maas.qianwenaiapi.com/compatible-mode/v1`
 - key 走 `DASHSCOPE_API_KEY`

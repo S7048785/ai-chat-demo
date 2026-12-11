@@ -1,6 +1,7 @@
 """聊天域的数据契约。
 
-前端 `features/chat/types.ts` 手写的类型与这里一一对应，**改一侧必须同步另一侧**。
+前端契约类型**不手写**：这里定义的模型经 `backend/scripts/export_openapi.py` 导出 OpenAPI，
+再由 `bun run gen:api` 生成到 `lib/api/generated/`。改这里之后必须重新生成。
 
 几个约定：
 - 流式对话的请求体是 `ChatStreamRequest`：只有本轮这一条消息 + 两个开关，
@@ -16,6 +17,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.api.schemas.ui import UiPart
+
 
 class SessionItem(BaseModel):
     thread_id: str
@@ -29,16 +32,15 @@ class SessionListResponse(BaseModel):
 
 
 class TokenUsage(BaseModel):
-    """一次模型调用消耗的 token。
+    """一轮对话消耗的 token 总数。
 
-    只保留三个总数：LangChain 的 `usage_metadata` 还有 `input_token_details`
-    （缓存命中）和 `output_token_details`（推理 token）两组细分，但字段随供应商
-    变化（DeepSeek 只给 cache_read / reasoning，OpenAI 还给 audio），写进契约就是
-    给前端一个不保证兑现的承诺。展示用不到就先不搬。
+    只保留 `total_tokens` 一个数：`usage_metadata` 里还有 input/output 以及
+    `input_token_details`（缓存命中）、`output_token_details`（推理 token）等细分，
+    但字段随供应商变化，写进契约就是给前端一个不保证兑现的承诺；
+    而且多步 agent 一轮有多次模型调用，input/output 累加会重复计（后一轮的输入
+    已包含前一轮输出），只有 total 对「这轮烧了多少」有直观意义。
     """
 
-    input_tokens: int
-    output_tokens: int
     total_tokens: int
 
 
@@ -51,6 +53,10 @@ class HistoryMessage(BaseModel):
     reasoning: str = ""
     # 本轮 token 用量；旧消息（或模型没回 usage）时为空
     usage: TokenUsage | None = None
+    # 本轮产生的 A2UI 组件（工具的结构化产物），按发生顺序。
+    # 从 checkpoint 里的 ToolMessage.artifact 还原，所以刷新后卡片不会丢；
+    # 每项带工具调用 id，前端当列表 key 用。
+    ui: list[UiPart] = Field(default_factory=list)
 
 
 class HistoryResponse(BaseModel):

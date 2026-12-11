@@ -17,14 +17,13 @@ dependencies = [
     "aiosqlite>=0.22.1",
     "alibabacloud-oss-v2>=1.4.2",
     "langchain-deepseek>=1.2.1",
+    "lunar-python>=1.5.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8.4",
     "httpx>=0.28",
-    "ruff>=0.14",
-    "mypy>=1.18",
 ]
 
 # 不声明 [build-system]：这是一个应用而不是库，uv sync 只装依赖，
@@ -32,20 +31,8 @@ dev = [
 [tool.uv]
 package = false
 
-[tool.ruff]
-line-length = 100
-target-version = "py313"
-# 项目根即 pyproject 所在目录：`app` 被识别为 first-party，第三方包排在其前面
-src = ["."]
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
-
-[tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101"]
-# FastAPI 的 File()/Depends()/Query() 作为默认参数是官方写法，B008 在这类文件里是误报
-"app/api/routes/*" = ["B008"]
-
+# 代码规范写在 AGENTS.md「八、代码规范」，不挂 ruff / mypy。
+# 想临时检查又不想装进项目依赖，可以：uvx ruff check backend/、uvx mypy backend/app
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

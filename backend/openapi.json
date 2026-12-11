@@ -314,6 +314,29 @@
         ],
         "title": "Body_upload_image"
       },
+      "DateCardProps": {
+        "properties": {
+          "component": {
+            "type": "string",
+            "const": "date-card",
+            "title": "Component"
+          },
+          "solar": {
+            "$ref": "#/components/schemas/SolarDate"
+          },
+          "lunar": {
+            "$ref": "#/components/schemas/LunarDate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "solar",
+          "lunar"
+        ],
+        "title": "DateCardProps",
+        "description": "日期卡片（`date-card`）：公历 + 农历并排展示。"
+      },
       "EchoRequest": {
         "properties": {
           "message": {
@@ -406,6 +429,13 @@
                 "type": "null"
               }
             ]
+          },
+          "ui": {
+            "items": {
+              "$ref": "#/components/schemas/UiPart"
+            },
+            "type": "array",
+            "title": "Ui"
           }
         },
         "type": "object",
@@ -427,6 +457,35 @@
         },
         "type": "object",
         "title": "HistoryResponse"
+      },
+      "LunarDate": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "month": {
+            "type": "integer",
+            "title": "Month"
+          },
+          "day": {
+            "type": "integer",
+            "title": "Day"
+          },
+          "formatted": {
+            "type": "string",
+            "title": "Formatted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "month",
+          "day",
+          "formatted"
+        ],
+        "title": "LunarDate",
+        "description": "农历。\n\n`month` 取绝对值（闰月不改变数字），闰月信息只体现在 `formatted` 的「闰」字上 ——\n与 lunar_python 用负数表示闰月的约定解耦，前端不必知道这个负数约定。"
       },
       "OssUploadResponse": {
         "properties": {
@@ -482,16 +541,37 @@
         "type": "object",
         "title": "SessionListResponse"
       },
+      "SolarDate": {
+        "properties": {
+          "year": {
+            "type": "integer",
+            "title": "Year"
+          },
+          "month": {
+            "type": "integer",
+            "title": "Month"
+          },
+          "day": {
+            "type": "integer",
+            "title": "Day"
+          },
+          "formatted": {
+            "type": "string",
+            "title": "Formatted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "year",
+          "month",
+          "day",
+          "formatted"
+        ],
+        "title": "SolarDate",
+        "description": "公历。`formatted` 用 `YYYY/MM/DD`，月日补零。"
+      },
       "TokenUsage": {
         "properties": {
-          "input_tokens": {
-            "type": "integer",
-            "title": "Input Tokens"
-          },
-          "output_tokens": {
-            "type": "integer",
-            "title": "Output Tokens"
-          },
           "total_tokens": {
             "type": "integer",
             "title": "Total Tokens"
@@ -499,12 +579,41 @@
         },
         "type": "object",
         "required": [
-          "input_tokens",
-          "output_tokens",
           "total_tokens"
         ],
         "title": "TokenUsage",
-        "description": "一次模型调用消耗的 token。\n\n只保留三个总数：LangChain 的 `usage_metadata` 还有 `input_token_details`\n（缓存命中）和 `output_token_details`（推理 token）两组细分，但字段随供应商\n变化（DeepSeek 只给 cache_read / reasoning，OpenAI 还给 audio），写进契约就是\n给前端一个不保证兑现的承诺。展示用不到就先不搬。"
+        "description": "一轮对话消耗的 token 总数。\n\n只保留 `total_tokens` 一个数：`usage_metadata` 里还有 input/output 以及\n`input_token_details`（缓存命中）、`output_token_details`（推理 token）等细分，\n但字段随供应商变化，写进契约就是给前端一个不保证兑现的承诺；\n而且多步 agent 一轮有多次模型调用，input/output 累加会重复计（后一轮的输入\n已包含前一轮输出），只有 total 对「这轮烧了多少」有直观意义。"
+      },
+      "UiPart": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "props": {
+            "$ref": "#/components/schemas/UiProps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "props"
+        ],
+        "title": "UiPart",
+        "description": "一条已产生的组件：`id` + props。\n\n`id` 是工具调用 id（同一轮内唯一、刷新后不变），前端直接拿来当列表 key。\n不用数组下标：流式渲染时 parts 会重排，index key 会让 React 把组件状态错位到\n相邻的卡片上。"
+      },
+      "UiProps": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DateCardProps"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "component",
+          "mapping": {
+            "date-card": "#/components/schemas/DateCardProps"
+          }
+        }
       },
       "ValidationError": {
         "properties": {
