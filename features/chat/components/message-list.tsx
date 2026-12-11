@@ -8,6 +8,7 @@ import { Trace } from "@/components/ui/trace"
 import { Markdown } from "@/components/markdown"
 import { ReasoningLine } from "./reasoning-line"
 import { ThinkingIndicator } from "./thinking-indicator"
+import { UiPart } from "./ui-part"
 
 /**
  * 消息列表：自研 useStickyScroll 滚动方案（替代 shadcn MessageScroller）。
@@ -33,6 +34,9 @@ const hasVisibleContent = (message: ChatMessage): boolean =>
   message.parts.some((part) => {
     if (part.type === "text" || part.type === "reasoning") return part.text.length > 0
     if (part.type === "file") return true
+    // 卡片一出现就算有内容：否则「只有卡片、正文还没来」的那几百毫秒里
+    // 占位会一直显示，卡片被挤到下面
+    if (part.type === "ui") return true
     // step-start / source / tool 等：要么是结构标记，要么当前未使用，都不算可见内容
     return false
   })
@@ -85,6 +89,12 @@ export function MessageList({
           // 思考链 part：模型开了 enable_thinking 时才会出现。
           // 一次回复可能有多段 reasoning，每段在同一个 Trace 里占一行。
           const reasoning = m.parts.filter((p): p is ChatReasoningPart => p.type === "reasoning")
+
+          // 最后一段正文的下标：只有它可能是「未写完」的，别把历史段落也标成流式中
+          const lastTextIndex = m.parts.reduce(
+            (acc, part, i) => (part.type === "text" ? i : acc),
+            -1
+          )
 
           // token 用量只属于 assistant 消息，且要等这一轮结束才拿得到
           const usage = m.role === "assistant" ? m.usage : null
@@ -142,13 +152,32 @@ export function MessageList({
                         ))}
                       </Trace>
                     )}
-                    {/* 纯思考阶段 text 为空，别渲染空 markdown 容器占位 */}
-                    {text && <Markdown content={text} isAnimating={isThisStreaming} />}
+                    {/*
+                      正文段与卡片按 parts 顺序渲染。
+                      不能把 text 拼成一个字符串再统一渲染：那样 parts 的顺序信息就丢了，
+                      卡片会一律跑到正文前面（先说话、再调工具时顺序就错了）。
+                    */}
+                    {m.parts.map((part, i) => {
+                      if (part.type === "text") {
+                        // 纯思考阶段 text 为空，别渲染空 markdown 容器占位
+                        return part.text ? (
+                          <Markdown
+                            key={`text-${i}`}
+                            content={part.text}
+                            isAnimating={isThisStreaming && i === lastTextIndex}
+                          />
+                        ) : null
+                      }
+                      if (part.type === "ui") {
+                        // key 用后端给的工具调用 id：流式重排时状态才留在原卡片上
+                        return <UiPart key={part.id} props={part.props} />
+                      }
+                      return null
+                    })}
                     {/* token 用量：这一轮结束时才有，所以流式过程中不会出现 */}
                     {usage && (
                       <p className="mt-2 text-xs tabular-nums text-muted-foreground">
-                        输入 {usage.input_tokens} · 输出 {usage.output_tokens} · 合计{" "}
-                        {usage.total_tokens} tokens
+                        合计 {usage.total_tokens} tokens
                       </p>
                     )}
                   </>

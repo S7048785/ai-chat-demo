@@ -5,7 +5,7 @@
  * 放哪一边都会让另一边反向依赖。
  */
 
-import type { HistoryMessage } from "@/lib/api"
+import type { HistoryMessage, UiProps } from "@/lib/api"
 import type { ChatMessage, ChatPart, ImageAttachment } from "../types"
 
 /** 消息 id：浏览器原生 uuid，和会话 id 用的是同一套 */
@@ -68,9 +68,28 @@ export function finishParts(parts: ChatPart[]): ChatPart[] {
 }
 
 /**
+ * 插入一个 A2UI 组件卡片。
+ *
+ * 和 `appendDelta` 的区别：卡片是**一次性插入**，不是增量拼接，所以不能走同一个函数
+ * （那里假设「同类型接着上一段拼」）。
+ *
+ * 插入前先把还挂 `streaming` 的推理段收尾：卡片出现意味着思考结束、工具已经跑完。
+ * `id` 用后端给的工具调用 id，流式重排时 React 才能把状态留在原来的卡片上。
+ */
+export function appendUiPart(
+  parts: ChatPart[],
+  ui: { id: string; props: UiProps }
+): ChatPart[] {
+  return [...finishParts(parts), { type: "ui", id: ui.id, props: ui.props }]
+}
+
+/**
  * 历史消息 → 渲染消息。
  *
- * reasoning 必须排在 text 之前，否则折叠块会跑到回答下方。
+ * reasoning 必须排在 text 之前，否则折叠块会跑到回答下方；
+ * 卡片（`ui`）夹在两者之间：工具是在「思考完、正文前」执行的，
+ * 与流式时的顺序一致。
+ *
  * id 用 `hist-*`：历史上没有服务端消息 id（后端只回显内容），
  * 这一批只用于展示，不参与"重试/编辑某条消息"那种需要真 id 的操作。
  */
@@ -83,6 +102,7 @@ export function historyToChat(message: HistoryMessage, index: number): ChatMessa
       ...(message.reasoning
         ? [{ type: "reasoning" as const, text: message.reasoning, state: "done" as const }]
         : []),
+      ...(message.ui ?? []).map((item) => ({ type: "ui" as const, id: item.id, props: item.props })),
       ...(message.content ? [{ type: "text" as const, text: message.content }] : []),
       ...(message.images ?? []).map((url) => ({
         type: "file" as const,

@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError } from "@/lib/api"
-import { appendDelta, finishParts, newMessageId, userParts } from "../lib/chat-message"
+import { appendDelta, appendUiPart, finishParts, newMessageId, userParts } from "../lib/chat-message"
 import { streamChat } from "../lib/stream-chat"
 import { useModelOptionsStore } from "../stores/model-options-store"
 import type { ChatMessage, ImageAttachment } from "../types"
@@ -93,6 +93,13 @@ export function useChatStream(threadId: string) {
               patchAssistant((parts) =>
                 appendDelta(parts, event.type === "reasoning-delta" ? "reasoning" : "text", event.delta)
               )
+              return
+            }
+
+            // 工具执行完的 A2UI 组件：一次性插入，不走增量拼接
+            if (event.type === "ui-render") {
+              setStatus("streaming")
+              patchAssistant((parts) => appendUiPart(parts, { id: event.id, props: event.props }))
               return
             }
 

@@ -10,9 +10,9 @@
  * 前两层之间的转换是纯函数，在 `lib/agui-messages.ts`，协议变动只改那一处。
  */
 
-import type { HistoryMessage, SessionItem, TokenUsage } from "@/lib/api"
+import type { HistoryMessage, SessionItem, TokenUsage, UiPart, UiProps } from "@/lib/api"
 
-export type { HistoryMessage, SessionItem, TokenUsage }
+export type { HistoryMessage, SessionItem, TokenUsage, UiPart, UiProps }
 
 /** 正文 */
 export interface ChatTextPart {
@@ -38,7 +38,22 @@ export interface ChatImagePart {
   url: string
 }
 
-export type ChatPart = ChatTextPart | ChatReasoningPart | ChatImagePart
+/**
+ * A2UI 组件卡片。
+ *
+ * `props` 的类型来自后端 OpenAPI 生成物（`UiProps`），组件标识在 `props.component` 里
+ * —— 用判别字段而不是在外层再挂一个 `component`，避免两处说法不一致。
+ *
+ * `id` 是工具调用 id，直接当 React key 用：流式时 parts 会重排，用数组下标会让
+ * React 把组件状态错位到相邻卡片上。
+ */
+export interface ChatUiPart {
+  type: "ui"
+  id: string
+  props: UiProps
+}
+
+export type ChatPart = ChatTextPart | ChatReasoningPart | ChatImagePart | ChatUiPart
 
 export interface ChatMessage {
   id: string

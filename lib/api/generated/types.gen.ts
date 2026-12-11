@@ -43,6 +43,20 @@ export type BodyUploadImage = {
 };
 
 /**
+ * DateCardProps
+ *
+ * 日期卡片（`date-card`）：公历 + 农历并排展示。
+ */
+export type DateCardProps = {
+    /**
+     * Component
+     */
+    component: 'date-card';
+    solar: SolarDate;
+    lunar: LunarDate;
+};
+
+/**
  * EchoRequest
  */
 export type EchoRequest = {
@@ -106,6 +120,10 @@ export type HistoryMessage = {
      */
     reasoning?: string;
     usage?: TokenUsage | null;
+    /**
+     * Ui
+     */
+    ui?: Array<UiPart>;
 };
 
 /**
@@ -116,6 +134,33 @@ export type HistoryResponse = {
      * Messages
      */
     messages?: Array<HistoryMessage>;
+};
+
+/**
+ * LunarDate
+ *
+ * 农历。
+ *
+ * `month` 取绝对值（闰月不改变数字），闰月信息只体现在 `formatted` 的「闰」字上 ——
+ * 与 lunar_python 用负数表示闰月的约定解耦，前端不必知道这个负数约定。
+ */
+export type LunarDate = {
+    /**
+     * Year
+     */
+    year: number;
+    /**
+     * Month
+     */
+    month: number;
+    /**
+     * Day
+     */
+    day: number;
+    /**
+     * Formatted
+     */
+    formatted: string;
 };
 
 /**
@@ -161,29 +206,65 @@ export type SessionListResponse = {
 };
 
 /**
+ * SolarDate
+ *
+ * 公历。`formatted` 用 `YYYY/MM/DD`，月日补零。
+ */
+export type SolarDate = {
+    /**
+     * Year
+     */
+    year: number;
+    /**
+     * Month
+     */
+    month: number;
+    /**
+     * Day
+     */
+    day: number;
+    /**
+     * Formatted
+     */
+    formatted: string;
+};
+
+/**
  * TokenUsage
  *
- * 一次模型调用消耗的 token。
+ * 一轮对话消耗的 token 总数。
  *
- * 只保留三个总数：LangChain 的 `usage_metadata` 还有 `input_token_details`
- * （缓存命中）和 `output_token_details`（推理 token）两组细分，但字段随供应商
- * 变化（DeepSeek 只给 cache_read / reasoning，OpenAI 还给 audio），写进契约就是
- * 给前端一个不保证兑现的承诺。展示用不到就先不搬。
+ * 只保留 `total_tokens` 一个数：`usage_metadata` 里还有 input/output 以及
+ * `input_token_details`（缓存命中）、`output_token_details`（推理 token）等细分，
+ * 但字段随供应商变化，写进契约就是给前端一个不保证兑现的承诺；
+ * 而且多步 agent 一轮有多次模型调用，input/output 累加会重复计（后一轮的输入
+ * 已包含前一轮输出），只有 total 对「这轮烧了多少」有直观意义。
  */
 export type TokenUsage = {
-    /**
-     * Input Tokens
-     */
-    input_tokens: number;
-    /**
-     * Output Tokens
-     */
-    output_tokens: number;
     /**
      * Total Tokens
      */
     total_tokens: number;
 };
+
+/**
+ * UiPart
+ *
+ * 一条已产生的组件：`id` + props。
+ *
+ * `id` 是工具调用 id（同一轮内唯一、刷新后不变），前端直接拿来当列表 key。
+ * 不用数组下标：流式渲染时 parts 会重排，index key 会让 React 把组件状态错位到
+ * 相邻的卡片上。
+ */
+export type UiPart = {
+    /**
+     * Id
+     */
+    id: string;
+    props: UiProps;
+};
+
+export type UiProps = DateCardProps;
 
 /**
  * ValidationError
